@@ -1,21 +1,8 @@
 diff --git a/bin/rust/aliasing.rsspec b/bin/rust/aliasing.rsspec
-index e9864ee0..5d7af0bb 100644
+index e9864ee0..4d8ef1df 100644
 --- a/bin/rust/aliasing.rsspec
 +++ b/bin/rust/aliasing.rsspec
-@@ -89,16 +89,31 @@ fn create_ref<T>(x: *T) -> *T;
- //@ ens [f]ref_initialized(p) &*& result == p &*& ref_origin(result) == ref_origin(x);
- //@ on_unwind_ens false;
- 
-+// A shared borrow of a place that is never mutated and needs no drop (e.g. an immutable `ManuallyDrop` or
-+// integer local) is not tracked: the reference is the place's own address. The dummy fraction of
-+// ref_initialized lets reborrows of it verify; it cannot end a reference (that needs the full chunk).
-+fn create_ref_immutable_no_drop<T>(x: *T) -> *T;
-+//@ req true;
-+//@ ens [_]ref_initialized(x) &*& result == x;
-+//@ on_unwind_ens false;
-+
- fn reborrow_ref<T>(x: *T) -> *T;
- //@ req [?f]ref_initialized(x);
+@@ -94,11 +94,18 @@ fn reborrow_ref<T>(x: *T) -> *T;
  //@ ens [f]ref_initialized(x) &*& result == x;
  //@ on_unwind_ens false;
  
@@ -2880,7 +2867,7 @@ index 296680a1..ac41d1ab 100644
    with RefinementCheckFailure msg ->
      print_endline msg;
 diff --git a/src/refinement_checker/refinement_checker.ml b/src/refinement_checker/refinement_checker.ml
-index 77c3c289..508c70f5 100644
+index 77c3c289..07474e68 100644
 --- a/src/refinement_checker/refinement_checker.ml
 +++ b/src/refinement_checker/refinement_checker.ml
 @@ -112,10 +112,10 @@ and ty =
@@ -3164,7 +3151,7 @@ index 77c3c289..508c70f5 100644
 +      target=Something {index=Stdint.Uint32.of_int target};
 +      unwind_action=Continue;
 +      call_span=span;
-+      ghost_generic_arg_list=Nothing; real_substs=[]; trait_args_unknown=false
++      ghost_generic_arg_list=Nothing; real_substs=[]; trait_args_unknown=false; bounds_unknown=false
 +    }
 +  in
 +  let load_self = assign "nn" (Use (Copy (place ~projection:[Deref] "self"))) in
@@ -3265,7 +3252,7 @@ index 77c3c289..508c70f5 100644
                unwind_action=Cleanup {index=Stdint.Uint32.of_int 3};
                call_span=span;
 -              ghost_generic_arg_list=Nothing
-+              ghost_generic_arg_list=Nothing; real_substs=[]; trait_args_unknown=false
++              ghost_generic_arg_list=Nothing; real_substs=[]; trait_args_unknown=false; bounds_unknown=false
              };
              source_info={span}
            };
@@ -3274,7 +3261,7 @@ index 77c3c289..508c70f5 100644
                target={index=Stdint.Uint32.of_int 2};
                unwind_action=Cleanup {index=Stdint.Uint32.of_int 4};
 +              has_local_drop_fn=false;
-+              local_drop_fn={kind=Param "A"};
++              local_drop_fn={kind=Param "A"}; real_ty=Nothing; bounds_unknown=false;
              };
              source_info={span}
            };
@@ -3283,7 +3270,7 @@ index 77c3c289..508c70f5 100644
                target={index=Stdint.Uint32.of_int 4};
                unwind_action=Terminate;
 +              has_local_drop_fn=false;
-+              local_drop_fn={kind=Param "A"};
++              local_drop_fn={kind=Param "A"}; real_ty=Nothing; bounds_unknown=false;
              };
              source_info={span}
            };
@@ -3338,7 +3325,7 @@ index 77c3c289..508c70f5 100644
              unwind_action=Cleanup {index=Stdint.Uint32.of_int 5};
              call_span=span;
 -            ghost_generic_arg_list=Nothing
-+            ghost_generic_arg_list=Nothing; real_substs=[]; trait_args_unknown=false
++            ghost_generic_arg_list=Nothing; real_substs=[]; trait_args_unknown=false; bounds_unknown=false
            };
            source_info={span}
          };
@@ -3365,7 +3352,7 @@ index 77c3c289..508c70f5 100644
              unwind_action=Cleanup {index=Stdint.Uint32.of_int 5};
              call_span=span;
 -            ghost_generic_arg_list=Nothing
-+            ghost_generic_arg_list=Nothing; real_substs=[]; trait_args_unknown=false
++            ghost_generic_arg_list=Nothing; real_substs=[]; trait_args_unknown=false; bounds_unknown=false
            };
            source_info={span}
          };
@@ -3392,7 +3379,7 @@ index 77c3c289..508c70f5 100644
              unwind_action=Cleanup {index=Stdint.Uint32.of_int 5};
              call_span=span;
 -            ghost_generic_arg_list=Nothing
-+            ghost_generic_arg_list=Nothing; real_substs=[]; trait_args_unknown=false
++            ghost_generic_arg_list=Nothing; real_substs=[]; trait_args_unknown=false; bounds_unknown=false
            };
            source_info={span}
          };
@@ -3419,7 +3406,7 @@ index 77c3c289..508c70f5 100644
              unwind_action=Cleanup {index=Stdint.Uint32.of_int 5};
              call_span=span;
 -            ghost_generic_arg_list=Nothing
-+            ghost_generic_arg_list=Nothing; real_substs=[]; trait_args_unknown=false
++            ghost_generic_arg_list=Nothing; real_substs=[]; trait_args_unknown=false; bounds_unknown=false
            };
            source_info={span}
          };
@@ -4225,7 +4212,7 @@ index 692e9432..696d1cdd 100644
    end
  module Make :
 diff --git a/src/rust_frontend/vf_mir/vf_mir.capnp b/src/rust_frontend/vf_mir/vf_mir.capnp
-index 9e81d091..3c197789 100644
+index 9e81d091..305307e1 100644
 --- a/src/rust_frontend/vf_mir/vf_mir.capnp
 +++ b/src/rust_frontend/vf_mir/vf_mir.capnp
 @@ -173,6 +173,10 @@ struct ValTree {
@@ -4239,16 +4226,18 @@ index 9e81d091..3c197789 100644
  }
  
  struct ConstKind {
-@@ -258,6 +262,8 @@ struct VariantDef {
+@@ -258,6 +262,10 @@ struct VariantDef {
          ty @1: Ty;
          vis @2: Visibility;
          span @3: SpanData;
 +        # rustc's `needs_drop` for the field type: false only if dropping the field runs no code, for every instance.
 +        needsDrop @4: Bool;
++        # Whether the field type mentions an associated type (or another alias) that stands for a type in which an UnsafeCell occurs, or may occur.
++        aliasMayHaveUnsafeCell @5: Bool;
      }
  
      span @2: SpanData;
-@@ -279,6 +285,15 @@ struct AdtDef {
+@@ -279,6 +287,15 @@ struct AdtDef {
      clauses @7: List(Clause);
      implementsDrop @8: Bool;
      isReprC @11: Bool;
@@ -4264,7 +4253,7 @@ index 9e81d091..3c197789 100644
  }
  
  enum AliasTyKind {
-@@ -306,7 +321,12 @@ struct TyKind {
+@@ -306,7 +323,12 @@ struct TyKind {
      }
  
      struct FnPtrTy {
@@ -4278,7 +4267,7 @@ index 9e81d091..3c197789 100644
      }
  
      struct RawPtrTy {
-@@ -321,8 +341,9 @@ struct TyKind {
+@@ -321,8 +343,9 @@ struct TyKind {
      }
  
      struct DynamicTy {
@@ -4289,7 +4278,7 @@ index 9e81d091..3c197789 100644
      }
  
      struct ClosureTy {
-@@ -418,11 +439,16 @@ struct Clause {
+@@ -418,11 +441,16 @@ struct Clause {
          projectionTerm @0: AliasTerm;
          term @1: Term; # G
      }
@@ -4306,7 +4295,7 @@ index 9e81d091..3c197789 100644
      }
  }
  
-@@ -451,12 +477,25 @@ struct PlaceElem {
+@@ -451,12 +479,25 @@ struct PlaceElem {
          name @1: Option(Symbol);
          ty @2: Ty;
      }
@@ -4334,7 +4323,7 @@ index 9e81d091..3c197789 100644
          subslice @5: Void;
          downcast @2: UInt32;
          opaqueCast @6: Void;
-@@ -471,7 +510,15 @@ struct Place {
+@@ -471,7 +512,15 @@ struct Place {
  }
  
  struct Allocation {
@@ -4351,7 +4340,7 @@ index 9e81d091..3c197789 100644
  }
  
  struct GlobalAlloc {
-@@ -621,6 +668,8 @@ struct Rvalue {
+@@ -621,6 +670,8 @@ struct Rvalue {
      struct RawPtrData {
          mutability @0: Mutability;
          place @1: Place;
@@ -4360,7 +4349,7 @@ index 9e81d091..3c197789 100644
      }
  
      struct BinaryOpData {
-@@ -643,6 +692,9 @@ struct Rvalue {
+@@ -643,6 +694,9 @@ struct Rvalue {
                  ge @14: Void;
                  gt @15: Void;
                  offset @16: Void;
@@ -4370,7 +4359,7 @@ index 9e81d091..3c197789 100644
              }
          }
          operator @0: BinOp;
-@@ -675,12 +727,16 @@ struct Rvalue {
+@@ -675,12 +729,16 @@ struct Rvalue {
          place @2: Place;
          isImplicit @4: Bool;
          placeDoesNotNeedDrop @5: Bool;
@@ -4387,14 +4376,15 @@ index 9e81d091..3c197789 100644
      }
  
      struct AggregateData {
-@@ -758,12 +814,20 @@ struct TerminatorKind {
+@@ -758,12 +816,25 @@ struct TerminatorKind {
          # The span of the call, without the dot and receiver e.g. `foo(a, b)` in `x.foo(a, b)`
          callSpan @3: SpanData;
          ghostGenericArgList @4: Option(Annotation);
-+        # For a call of a trait fn: the generic args of `func` with the lifetimes of the trait's args that are known; ghost code
-+        # may choose the ones that are still erased. Empty if they are those of `func`.
++        # The generic args of `func` with the lifetimes that are known, because of the trait bounds that the callee relies on; ghost
++        # code may choose the ones that are still erased. Empty if they are those of `func`.
 +        realSubsts @7: List(GenericArg);
 +        traitArgsUnknown @8: Bool; # A call of a trait fn for which those lifetimes could not be determined (see trait_args.rs)
++        boundsUnknown @9: Bool; # The same for the trait bounds of the callee and of the types in its generic args (see callee_bounds.rs)
      }
  
      struct DropData {
@@ -4405,10 +4395,14 @@ index 9e81d091..3c197789 100644
 +        # then dropping it is exactly a call of that impl's `drop` (a FnDef type).
 +        hasLocalDropFn @3: Bool;
 +        localDropFn @4: Ty;
++        # The type of the place with the lifetimes that are known, because of the trait bounds that its drop relies on. Not set if
++        # there are none.
++        realTy @5: Option(Ty);
++        boundsUnknown @6: Bool; # Those lifetimes could not be determined (see callee_bounds.rs)
      }
  
      struct AssertData {
-@@ -866,11 +930,40 @@ struct Body {
+@@ -866,11 +937,40 @@ struct Body {
      implBlockHirGenerics @14: Option(Hir.Generics);
      implBlockGenerics @23: List(GenericParamDef);
      implBlockClauses @19: List(Clause);
@@ -4449,7 +4443,7 @@ index 9e81d091..3c197789 100644
      visibility @22: Visibility;
  }
  
-@@ -880,14 +973,33 @@ struct Trait {
+@@ -880,14 +980,33 @@ struct Trait {
          nameSpan @6: SpanData;
          unsafety @4: Unsafety;
          lifetimeParams @7: List(Text);
@@ -4483,7 +4477,7 @@ index 9e81d091..3c197789 100644
  }
  
  struct TyAlias {
-@@ -900,9 +1012,17 @@ struct TyAlias {
+@@ -900,9 +1019,17 @@ struct TyAlias {
  struct TraitImplItem {
      name @0: Text;
      defId @1: Text;
@@ -4501,7 +4495,7 @@ index 9e81d091..3c197789 100644
      span @3: SpanData;
      isUnsafe @4: Bool;
      isNegative @5: Bool;
-@@ -912,6 +1032,30 @@ struct TraitImpl {
+@@ -912,6 +1039,30 @@ struct TraitImpl {
      generics @6: List(GenericParamDef);
      clauses @7: List(Clause);
      items @2: List(TraitImplItem);
@@ -4532,7 +4526,7 @@ index 9e81d091..3c197789 100644
  }
  
  struct Module {
-@@ -922,6 +1066,39 @@ struct Module {
+@@ -922,6 +1073,39 @@ struct Module {
      ghostDeclBatches @3: List(Annotation);
  }
  
@@ -4572,7 +4566,7 @@ index 9e81d091..3c197789 100644
  struct VfMir {
      targetTriple @7: Text;
      pointerWidth @8: UInt8;
-@@ -933,9 +1110,55 @@ struct VfMir {
+@@ -933,9 +1117,55 @@ struct VfMir {
      tyAliases @9: List(TyAlias);
      traits @5: IndList(Trait);
      traitImpls @3: List(TraitImpl);
@@ -4628,6 +4622,278 @@ index 9e81d091..3c197789 100644
  }
  #Todo @Nima: For Clarity write a struct fields on top and then inner type definitions
  #Todo @Nima: Use a uniform naming. def_path for Rust style definition paths and Name for their corresponding translated names.
+diff --git a/src/rust_frontend/vf_mir_exporter/src/callee_bounds.rs b/src/rust_frontend/vf_mir_exporter/src/callee_bounds.rs
+new file mode 100644
+index 00000000..c59f57c1
+--- /dev/null
++++ b/src/rust_frontend/vf_mir_exporter/src/callee_bounds.rs
+@@ -0,0 +1,266 @@
++//! The lifetimes for which the trait bounds of a callee hold (G302).
++//!
++//! A fn is verified for the lifetimes for which its trait bounds hold: the body of `fn inner<'x, T: Tr<'x>>` can call `T::get`, whose
++//! contract holds for the 'x of the bound. So a call may be checked only for such lifetimes. But MIR erases the lifetimes in a call's
++//! generic arguments, and ghost code (or, without ghost arguments, the type checker) chooses them.
++//!
++//! This module puts a variable in the place of each erased lifetime in the generic arguments, and lets rustc prove the bounds from the
++//! where-clauses of the caller and the impls. The bounds hold if the resulting constraints on the variables do. So each variable is
++//! - equal to a lifetime of the caller, or to 'static; or
++//! - equal to other variables ("tied", see trait_args.rs), but otherwise free; or
++//! - free.
++//! If the constraints say anything else about a variable, for example `'x: 'y`, or if rustc finds no proof or more than one, the
++//! lifetimes are unknown, and the call must be refused.
++//!
++//! The bounds are those of the callee, with those of the impl or the trait that it is in, and those of the types in the generic
++//! arguments: `drop_in_place::<S<'x, T>>` has no bounds, but it runs the `drop` of S, which relies on those of S.
++//!
++//! The bounds `'x: 'y` and `T: 'x` of the callee are not considered. VeriFast assumes them only if they are in the callee's contract,
++//! and then it checks them at the call.
++
++use crate::trait_args::FIRST_TIED;
++use rustc_hir::def_id::DefId;
++use rustc_infer::infer::region_constraints::ConstraintKind;
++use rustc_infer::infer::{RegionVariableOrigin, TyCtxtInferExt};
++use rustc_middle::ty::{self, GenericArg, GenericArgsRef, Ty, TyCtxt, TypeFoldable, TypeVisitableExt};
++use rustc_span::DUMMY_SP;
++use rustc_trait_selection::traits::{Obligation, ObligationCause, ObligationCtxt};
++use std::collections::HashMap;
++
++const MAX_REGIONS: usize = 400;
++
++/// Returns `args`, the generic arguments of the fn `def_id` in a body, with what is known about their lifetimes filled in, or None if
++/// that is unknown. The lifetimes that are known already, or tied, stay so.
++pub fn real_fn_args<'tcx>(
++    tcx: TyCtxt<'tcx>,
++    typing_env: ty::TypingEnv<'tcx>,
++    def_id: DefId,
++    args: GenericArgsRef<'tcx>,
++) -> Option<GenericArgsRef<'tcx>> {
++    solve(tcx, typing_env, args, |args| {
++        let mut clauses = clauses_of(tcx, def_id, args);
++        for arg in args {
++            add_clauses_of_types(tcx, arg, &mut clauses);
++        }
++        clauses
++    })
++}
++
++/// The same for a type whose values are dropped
++pub fn real_ty<'tcx>(tcx: TyCtxt<'tcx>, typing_env: ty::TypingEnv<'tcx>, ty: Ty<'tcx>) -> Option<Ty<'tcx>> {
++    solve(tcx, typing_env, ty, |ty| {
++        let mut clauses = Vec::new();
++        add_clauses_of_types(tcx, ty.into(), &mut clauses);
++        clauses
++    })
++}
++
++fn clauses_of<'tcx>(tcx: TyCtxt<'tcx>, def_id: DefId, args: GenericArgsRef<'tcx>) -> Vec<ty::Clause<'tcx>> {
++    tcx.clauses_of(def_id).instantiate(tcx, args).clauses.into_iter().map(|clause| clause.skip_norm_wip()).collect()
++}
++
++/// Adds the bounds of the structs, enums and unions in `arg`, and those that its projections rely on.
++fn add_clauses_of_types<'tcx>(tcx: TyCtxt<'tcx>, arg: GenericArg<'tcx>, clauses: &mut Vec<ty::Clause<'tcx>>) {
++    for arg in arg.walk() {
++        let Some(ty) = arg.as_type() else { continue };
++        // Inside a fn pointer type or a trait object. VeriFast's types do not include these parts.
++        if ty.has_escaping_bound_vars() {
++            continue;
++        }
++        match *ty.kind() {
++            ty::Adt(def, args) => clauses.extend(clauses_of(tcx, def.did(), args)),
++            ty::Alias(_, alias) => {
++                if let ty::AliasTyKind::Projection { def_id } = alias.kind {
++                    clauses.extend(clauses_of(tcx, def_id, alias.args));
++                }
++            }
++            _ => {}
++        }
++    }
++}
++
++/// What a constraint is about
++#[derive(Clone, Copy, PartialEq, Eq, Hash)]
++enum Node<'tcx> {
++    Region(ty::Region<'tcx>),
++    /// The lifetimes in some type parameter or associated type
++    Opaque,
++}
++
++/// `Outlives` as a graph: there is an edge from 'a to 'b if 'a: 'b.
++#[derive(Default)]
++struct Graph<'tcx> {
++    nodes: Vec<Node<'tcx>>,
++    indices: HashMap<Node<'tcx>, usize>,
++    edges: Vec<(usize, usize)>,
++}
++
++impl<'tcx> Graph<'tcx> {
++    fn node(&mut self, node: Node<'tcx>) -> usize {
++        if let Some(index) = self.indices.get(&node) {
++            return *index;
++        }
++        self.nodes.push(node);
++        self.indices.insert(node, self.nodes.len() - 1);
++        self.nodes.len() - 1
++    }
++
++    fn add(&mut self, longer: Node<'tcx>, shorter: Node<'tcx>) {
++        let edge = (self.node(longer), self.node(shorter));
++        self.edges.push(edge);
++    }
++
++    /// The reflexive and transitive closure
++    fn closure(&self) -> Vec<Vec<bool>> {
++        let n = self.nodes.len();
++        let mut successors = vec![Vec::new(); n];
++        for (from, to) in &self.edges {
++            successors[*from].push(*to);
++        }
++        (0..n)
++            .map(|start| {
++                let mut reached = vec![false; n];
++                let mut todo = vec![start];
++                while let Some(i) = todo.pop() {
++                    if !reached[i] {
++                        reached[i] = true;
++                        todo.extend(&successors[i]);
++                    }
++                }
++                reached
++            })
++            .collect()
++    }
++}
++
++fn solve<'tcx, T: TypeFoldable<TyCtxt<'tcx>> + Copy>(
++    tcx: TyCtxt<'tcx>,
++    typing_env: ty::TypingEnv<'tcx>,
++    value: T,
++    clauses: impl FnOnce(T) -> Vec<ty::Clause<'tcx>>,
++) -> Option<T> {
++    let infcx = tcx.infer_ctxt().build(typing_env.typing_mode());
++    let param_env = typing_env.param_env;
++
++    // A variable for each erased lifetime, and one for those that are tied already
++    let mut vars: Vec<ty::Region<'tcx>> = Vec::new();
++    let mut tied: HashMap<ty::Region<'tcx>, ty::Region<'tcx>> = HashMap::new();
++    let mut fresh = || {
++        let var = infcx.next_region_var(RegionVariableOrigin::Misc(DUMMY_SP));
++        vars.push(var);
++        var
++    };
++    let open_value = ty::fold_regions(tcx, value, |r, _| match r.kind() {
++        ty::ReErased => fresh(),
++        ty::ReVar(vid) if vid.as_u32() >= FIRST_TIED => *tied.entry(r).or_insert_with(&mut fresh),
++        ty::ReVar(_) => fresh(),
++        _ => r,
++    });
++    if vars.is_empty() {
++        return Some(value);
++    }
++
++    let ocx = ObligationCtxt::new(&infcx);
++    let cause = ObligationCause::dummy();
++    let mut relevant = false;
++    for clause in clauses(open_value) {
++        match clause.kind().skip_binder() {
++            ty::ClauseKind::Trait(_) | ty::ClauseKind::Projection(_) => {}
++            _ => continue,
++        }
++        // rustc has checked the others.
++        if !clause.has_infer_regions() {
++            continue;
++        }
++        relevant = true;
++        let clause = ocx.normalize(&cause, param_env, ty::Unnormalized::new(clause));
++        ocx.register_obligation(Obligation::new(tcx, cause.clone(), param_env, clause.as_predicate()));
++    }
++    if !relevant {
++        return Some(value);
++    }
++    if ocx.evaluate_obligations_error_on_ambiguity().has_errors() {
++        return None;
++    }
++
++    let mut graph = Graph::default();
++    let var_nodes: Vec<usize> = vars.iter().map(|var| graph.node(Node::Region(*var))).collect();
++    for obligation in infcx.take_registered_region_obligations() {
++        let shorter = Node::Region(obligation.sub_region);
++        let ty = infcx.deeply_resolve_ignoring_regions(obligation.sup_type);
++        ty::fold_regions(tcx, ty, |r, _| {
++            graph.add(Node::Region(r), shorter);
++            r
++        });
++        if ty.has_param() || ty.has_aliases() || ty.has_infer_types() || ty.has_placeholders() {
++            graph.add(Node::Opaque, shorter);
++        }
++    }
++    // These are about coroutines, which VeriFast does not support.
++    if !infcx.take_registered_region_assumptions().is_empty() {
++        return None;
++    }
++    let constraints = infcx.take_and_reset_region_constraints();
++    if !constraints.verifys.is_empty() {
++        return None;
++    }
++    for (constraint, _) in constraints.constraints {
++        let (sub, sup) = (Node::Region(constraint.sub), Node::Region(constraint.sup));
++        graph.add(sup, sub);
++        match constraint.kind {
++            ConstraintKind::VarEqVar | ConstraintKind::VarEqReg | ConstraintKind::RegEqReg => graph.add(sub, sup),
++            ConstraintKind::VarSubVar
++            | ConstraintKind::RegSubVar
++            | ConstraintKind::VarSubReg
++            | ConstraintKind::RegSubReg => {}
++        }
++    }
++    let static_node = graph.node(Node::Region(tcx.lifetimes.re_static));
++    if graph.nodes.len() > MAX_REGIONS {
++        return None;
++    }
++    for i in 0..graph.nodes.len() {
++        graph.edges.push((static_node, i));
++    }
++
++    let outlives = graph.closure();
++    let mut choice: HashMap<ty::Region<'tcx>, ty::Region<'tcx>> = HashMap::new();
++    for (var, v) in vars.iter().zip(&var_nodes) {
++        let mut real: Option<ty::Region<'tcx>> = None;
++        let mut has_other_constraint = false;
++        for (i, node) in graph.nodes.iter().enumerate() {
++            // Variables that only rustc's proof uses can be chosen as needed.
++            let is_internal = matches!(node, Node::Region(r) if r.is_var()) && !var_nodes.contains(&i);
++            if is_internal {
++                continue;
++            }
++            match (outlives[*v][i], outlives[i][*v]) {
++                (false, false) => {}
++                (true, true) => match node {
++                    Node::Region(r) if r.is_var() => {}
++                    Node::Region(r) if matches!(r.kind(), ty::ReEarlyParam(_) | ty::ReStatic) => {
++                        if real.is_some() {
++                            return None;
++                        }
++                        real = Some(*r);
++                    }
++                    _ => return None,
++                },
++                (false, true) if i == static_node => {}
++                _ => has_other_constraint = true,
++            }
++        }
++        // A constraint between real lifetimes holds, because rustc has checked the program.
++        if real.is_none() && has_other_constraint {
++            return None;
++        }
++        let representative = || {
++            let first = var_nodes.iter().position(|w| outlives[*v][*w] && outlives[*w][*v]).unwrap();
++            ty::Region::new_var(tcx, ty::RegionVid::from_u32(FIRST_TIED + first as u32))
++        };
++        choice.insert(*var, real.unwrap_or_else(representative));
++    }
++
++    let value = ty::fold_regions(tcx, open_value, |r, _| *choice.get(&r).unwrap_or(&r));
++    Some(crate::trait_args::erase_untied(tcx, value))
++}
 diff --git a/src/rust_frontend/vf_mir_exporter/src/comparison_text.rs b/src/rust_frontend/vf_mir_exporter/src/comparison_text.rs
 new file mode 100644
 index 00000000..23ecfefa
@@ -5595,10 +5861,10 @@ index 00000000..4b3297eb
 +}
 \ No newline at end of file
 diff --git a/src/rust_frontend/vf_mir_exporter/src/lib.rs b/src/rust_frontend/vf_mir_exporter/src/lib.rs
-index 9621ba91..c53d370f 100644
+index 9621ba91..122a433a 100644
 --- a/src/rust_frontend/vf_mir_exporter/src/lib.rs
 +++ b/src/rust_frontend/vf_mir_exporter/src/lib.rs
-@@ -33,14 +33,26 @@ extern crate rustc_ast;
+@@ -33,14 +33,27 @@ extern crate rustc_ast;
  extern crate rustc_borrowck;
  extern crate rustc_driver;
  extern crate rustc_hir;
@@ -5612,6 +5878,7 @@ index 9621ba91..c53d370f 100644
  extern crate rustc_span;
 +extern crate rustc_trait_selection;
  
++mod callee_bounds;
 +mod comparison_text;
 +mod exposed_macros;
  mod hir_utils;
@@ -5625,7 +5892,7 @@ index 9621ba91..c53d370f 100644
  
  use rustc_borrowck::consumers::BodyWithBorrowckFacts;
  use rustc_driver::Compilation;
-@@ -50,7 +62,7 @@ use rustc_interface::Config;
+@@ -50,7 +63,7 @@ use rustc_interface::Config;
  use rustc_middle::mir;
  use rustc_middle::ty::{self, TyCtxt};
  use rustc_session::Session;
@@ -5634,7 +5901,7 @@ index 9621ba91..c53d370f 100644
  use std::cell::RefCell;
  use std::collections::HashMap;
  use std::thread_local;
-@@ -112,6 +124,98 @@ struct SourceFile {
+@@ -112,6 +125,98 @@ struct SourceFile {
      path: Box<std::path::Path>,
      directives: Vec<Box<preprocessor::GhostRange>>,
      ghost_ranges: Vec<Box<preprocessor::GhostRange>>,
@@ -5733,7 +6000,7 @@ index 9621ba91..c53d370f 100644
  }
  
  struct SourceFiles {
-@@ -134,7 +238,8 @@ impl SourceFiles {
+@@ -134,7 +239,8 @@ impl SourceFiles {
          all_directives: &mut Vec<Box<preprocessor::GhostRange>>,
          all_ghost_ranges: &mut Vec<Box<preprocessor::GhostRange>>,
          sm: &rustc_span::source_map::SourceMap,
@@ -5743,7 +6010,7 @@ index 9621ba91..c53d370f 100644
          let mut source_files = core::mem::replace(&mut self.source_files, Vec::new());
          for mut source_file in source_files.drain(..) {
              let filename = rustc_span::FileName::Real(sm.path_mapping().to_real_filename(sm.working_dir(), &*source_file.path));
-@@ -148,8 +253,86 @@ impl SourceFiles {
+@@ -148,10 +254,88 @@ impl SourceFiles {
                  ghost_range.set_span(start_pos);
                  all_ghost_ranges.push(ghost_range);
              }
@@ -5761,11 +6028,11 @@ index 9621ba91..c53d370f 100644
 +                let (lo, hi) = range(u);
 +                helpers.errors.push((Span::with_root_ctxt(lo, hi), *message));
 +            }
-+        }
+         }
 +        helpers
-+    }
-+}
-+
+     }
+ }
+ 
 +/// The files that rustc has read for this crate, and whether as text (Rust code).
 +static READ_FILES: std::sync::Mutex<Vec<(std::path::PathBuf, bool)>> = std::sync::Mutex::new(Vec::new());
 +
@@ -5823,14 +6090,16 @@ index 9621ba91..c53d370f 100644
 +        );
 +        if !is_trivia && end > pos {
 +            write!(result, "{pos} {end} ").unwrap();
-         }
++        }
 +        pos = end;
-     }
++    }
 +    result
- }
- 
++}
++
  struct FileLoader {
-@@ -169,6 +352,7 @@ impl rustc_span::source_map::FileLoader for FileLoader {
+     read_only: bool,
+     source_files: &'static std::sync::Mutex<SourceFiles>,
+@@ -169,6 +353,7 @@ impl rustc_span::source_map::FileLoader for FileLoader {
      fn read_file(&self, path: &std::path::Path) -> std::io::Result<String> {
          trace!("FileLoader::read_file({:?})", path);
          let contents = std::fs::read_to_string(&path)?;
@@ -5838,7 +6107,7 @@ index 9621ba91..c53d370f 100644
          // Apparently, if the Rust library sources are installed, rustc reads them.
          // For now, this nasty hack skips those files. TODO: Find a way to keep rustc from reading dependencies' source files.
          if path.to_string_lossy().contains("toolchains") {
-@@ -176,8 +360,14 @@ impl rustc_span::source_map::FileLoader for FileLoader {
+@@ -176,8 +361,14 @@ impl rustc_span::source_map::FileLoader for FileLoader {
          } else {
              let mut directives = Vec::new();
              let mut ghost_ranges = Vec::new();
@@ -5855,7 +6124,7 @@ index 9621ba91..c53d370f 100644
              if self.read_only {
                  assert_eq!(preprocessed_contents, contents);
              }
-@@ -185,6 +375,7 @@ impl rustc_span::source_map::FileLoader for FileLoader {
+@@ -185,6 +376,7 @@ impl rustc_span::source_map::FileLoader for FileLoader {
                  path: path.into(),
                  directives,
                  ghost_ranges,
@@ -5863,7 +6132,7 @@ index 9621ba91..c53d370f 100644
              });
              Ok(preprocessed_contents)
          }
-@@ -193,6 +384,7 @@ impl rustc_span::source_map::FileLoader for FileLoader {
+@@ -193,6 +385,7 @@ impl rustc_span::source_map::FileLoader for FileLoader {
      fn read_binary_file(&self, path: &std::path::Path) -> std::io::Result<std::sync::Arc<[u8]>> {
          trace!("FileLoader::read_binary_file({:?})", path);
          let contents = std::fs::read(path)?;
@@ -5871,7 +6140,7 @@ index 9621ba91..c53d370f 100644
          Ok(std::sync::Arc::from(contents))
      }
  }
-@@ -214,6 +406,8 @@ impl rustc_driver::Callbacks for CompilerCalls {
+@@ -214,6 +407,8 @@ impl rustc_driver::Callbacks for CompilerCalls {
                  read_only: self.preprocess_mode == PreprocessMode::PreprocessReadOnly,
                  source_files: self.source_files,
              }));
@@ -5880,7 +6149,7 @@ index 9621ba91..c53d370f 100644
          }
  
          // assert!(config.override_queries.is_none());
-@@ -233,9 +427,17 @@ impl rustc_driver::Callbacks for CompilerCalls {
+@@ -233,9 +428,17 @@ impl rustc_driver::Callbacks for CompilerCalls {
  
          /*** Collecting MIR bodies */
          trace!("Collecting MIR bodies");
@@ -5898,7 +6167,7 @@ index 9621ba91..c53d370f 100644
              structs: Vec::new(),
              ty_aliases: Vec::new(),
              trait_impls: Vec::new(),
-@@ -243,6 +445,8 @@ impl rustc_driver::Callbacks for CompilerCalls {
+@@ -243,6 +446,8 @@ impl rustc_driver::Callbacks for CompilerCalls {
          };
          tcx.hir_visit_all_item_likes_in_crate(&mut visitor);
  
@@ -5907,7 +6176,7 @@ index 9621ba91..c53d370f 100644
          let mut bodies = Vec::new();
          // Trigger borrow checking of all bodies.
          for (def_id, span) in visitor.bodies {
-@@ -258,6 +462,8 @@ impl rustc_driver::Callbacks for CompilerCalls {
+@@ -258,6 +463,8 @@ impl rustc_driver::Callbacks for CompilerCalls {
              }
          }
  
@@ -5916,7 +6185,7 @@ index 9621ba91..c53d370f 100644
          // See what bodies were borrow checked.
          // let bodies_and_facts = get_bodies(tcx);
  
-@@ -271,13 +477,11 @@ impl rustc_driver::Callbacks for CompilerCalls {
+@@ -271,13 +478,11 @@ impl rustc_driver::Callbacks for CompilerCalls {
          //     .collect();
  
          let mut vf_mir_capnp_builder = vf_mir_builder::VfMirCapnpBuilder::new(tcx);
@@ -5935,7 +6204,7 @@ index 9621ba91..c53d370f 100644
  
          trace!("Ghost Ranges:\n{:#?}", ghost_ranges);
          for gr in &ghost_ranges {
-@@ -331,9 +535,115 @@ impl rustc_driver::Callbacks for CompilerCalls {
+@@ -331,9 +536,115 @@ impl rustc_driver::Callbacks for CompilerCalls {
  //     original_mir_borrowck(tcx, def_id)
  // }
  
@@ -6051,7 +6320,7 @@ index 9621ba91..c53d370f 100644
  }
  
  struct TraitImplInfo {
-@@ -342,20 +652,22 @@ struct TraitImplInfo {
+@@ -342,20 +653,22 @@ struct TraitImplInfo {
      is_unsafe: bool,
      is_negative: bool,
      of_trait: rustc_hir::def_id::DefId,
@@ -6077,7 +6346,7 @@ index 9621ba91..c53d370f 100644
  
      type NestedFilter = rustc_middle::hir::nested_filter::All;
  
-@@ -366,8 +678,8 @@ impl<'tcx> rustc_hir::intravisit::Visitor<'tcx> for HirVisitor<'tcx> {
+@@ -366,8 +679,8 @@ impl<'tcx> rustc_hir::intravisit::Visitor<'tcx> for HirVisitor<'tcx> {
      fn visit_item(&mut self, item: &'tcx rustc_hir::Item<'tcx>) {
          match &item.kind {
              rustc_hir::ItemKind::Fn{ident, sig, generics, body, has_body} => {
@@ -6088,7 +6357,7 @@ index 9621ba91..c53d370f 100644
                      return;
                  }
                  self.bodies.push((item.owner_id.def_id, sig.span))
-@@ -377,39 +689,61 @@ impl<'tcx> rustc_hir::intravisit::Visitor<'tcx> for HirVisitor<'tcx> {
+@@ -377,39 +690,61 @@ impl<'tcx> rustc_hir::intravisit::Visitor<'tcx> for HirVisitor<'tcx> {
              rustc_hir::ItemKind::Impl(impl_) => {
                  if let Some(trait_impl_header) = &impl_.of_trait {
                      if let Some(of_trait) = trait_impl_header.trait_ref.trait_def_id() {
@@ -6182,7 +6451,7 @@ index 9621ba91..c53d370f 100644
                          }
                      }
                  }
-@@ -570,6 +904,30 @@ use rustc_span::RemapPathScopeComponents;
+@@ -570,6 +905,30 @@ use rustc_span::RemapPathScopeComponents;
          ghost_decl_batches: LinkedList<Box<GhostRange>>,
      }
  
@@ -6213,7 +6482,7 @@ index 9621ba91..c53d370f 100644
      fn collect_submodules<'tcx, 'a>(
          tcx: TyCtxt<'tcx>,
          annots: &'a mut LinkedList<Box<GhostRange>>,
-@@ -593,9 +951,18 @@ use rustc_span::RemapPathScopeComponents;
+@@ -593,9 +952,18 @@ use rustc_span::RemapPathScopeComponents;
                      Arc::as_ptr(&self.tcx.sess.source_map().lookup_source_file(body_span.lo())) {
                      body_span = header_span.to(body_span);
                  }
@@ -6233,7 +6502,7 @@ index 9621ba91..c53d370f 100644
                      .collect();
                  let mod_submodules = collect_submodules(
                      self.tcx,
-@@ -676,6 +1043,9 @@ use rustc_span::RemapPathScopeComponents;
+@@ -676,6 +1044,9 @@ use rustc_span::RemapPathScopeComponents;
          trait_impls: Vec<super::TraitImplInfo>,
          bodies: Vec<(mir::Body<'tcx>, Span)>,
          annots: LinkedList<Box<GhostRange>>,
@@ -6243,7 +6512,7 @@ index 9621ba91..c53d370f 100644
      }
  
      impl<'tcx: 'a, 'a> VfMirCapnpBuilder<'tcx> {
-@@ -688,9 +1058,24 @@ use rustc_span::RemapPathScopeComponents;
+@@ -688,9 +1059,24 @@ use rustc_span::RemapPathScopeComponents;
                  trait_impls: Vec::new(),
                  bodies: Vec::new(),
                  annots: LinkedList::new(),
@@ -6268,7 +6537,7 @@ index 9621ba91..c53d370f 100644
          pub(super) fn set_directives(&mut self, directives: Vec<Box<GhostRange>>) {
              self.directives = directives;
          }
-@@ -727,12 +1112,359 @@ use rustc_span::RemapPathScopeComponents;
+@@ -727,12 +1113,378 @@ use rustc_span::RemapPathScopeComponents;
              let mut vf_mir_cpn = msg_cpn.init_root();
              vf_mir_cpn.set_target_triple(&compiler.sess.target.llvm_target);
              vf_mir_cpn.set_pointer_width(compiler.sess.target.pointer_width.try_into().unwrap());
@@ -6328,6 +6597,8 @@ index 9621ba91..c53d370f 100644
 +        /// - an item of this crate in (or that is) a root item named `std` or `core`,
 +        /// - `extern crate x as std`, where x is not a library crate of the compiler (`extern crate alloc as std` is fine),
 +        /// - a loaded crate that is named std or core, but is not the compiler's.
++        /// SOUNDNESS (G283). Also the opposite: what gives the items of the standard library other paths, by which VeriFast does not know them. That
++        /// takes `#![no_core]`, with e.g. `extern crate core as k`. Send, Sync and UnsafeCell stand for all items.
 +        fn std_lookalikes(tcx: TyCtxt<'tcx>) -> Vec<Span> {
 +            let is_reserved = |name: &str| name == "std" || name == "core";
 +            let mut spans = Vec::new();
@@ -6356,6 +6627,23 @@ index 9621ba91..c53d370f 100644
 +                if is_reserved(tcx.crate_name(*cnum).as_str()) && !Self::is_sysroot_crate(tcx, *cnum) {
 +                    spans.push(tcx.def_span(rustc_hir::def_id::CRATE_DEF_ID));
 +                }
++            }
++            let known_items = [
++                (tcx.get_diagnostic_item(rustc_span::sym::Send), "marker::Send"),
++                (tcx.lang_items().sync_trait(), "marker::Sync"),
++                (tcx.lang_items().unsafe_cell_type(), "cell::UnsafeCell"),
++            ];
++            let has_other_path = known_items.iter().any(|(def_id, name)| {
++                def_id.is_some_and(|def_id| {
++                    let path = tcx.def_path_str(def_id);
++                    path != format!("std::{name}") && path != format!("core::{name}")
++                })
++            });
++            if has_other_path {
++                let extern_crate = tcx.hir_crate_items(()).definitions().find(|def_id| {
++                    tcx.def_kind(*def_id) == hir::def::DefKind::ExternCrate && !is_reserved(tcx.item_name(*def_id).as_str())
++                });
++                spans.push(tcx.def_span(extern_crate.unwrap_or(rustc_hir::def_id::CRATE_DEF_ID)));
 +            }
 +            spans
 +        }
@@ -6629,7 +6917,7 @@ index 9621ba91..c53d370f 100644
              let mut enc_ctx = EncCtx::new(self.tcx, EncKind::Other, LinkedList::new(), Vec::new());
              vf_mir_cpn.fill_trait_impls(&self.trait_impls, |mut trait_impl_cpn, trait_impl| {
                  trace!("Encoding trait impl");
-@@ -750,24 +1482,354 @@ use rustc_span::RemapPathScopeComponents;
+@@ -750,27 +1502,357 @@ use rustc_span::RemapPathScopeComponents;
                  );
                  trait_impl_cpn.set_is_unsafe(trait_impl.is_unsafe);
                  trait_impl_cpn.set_is_negative(trait_impl.is_negative);
@@ -6662,10 +6950,10 @@ index 9621ba91..c53d370f 100644
                      item_cpn.set_name(&item.name); 
                      item_cpn.set_def_id(&item.def_id);
 +                    item_cpn.set_is_external_unsafe(item.is_external_unsafe);
-+                });
-+            });
-+        }
-+
+                 });
+             });
+         }
+ 
 +        /// The types that VeriFast might not tell apart from `ty` (G190), as patterns with inference variables, or None if
 +        /// this is not known. VeriFast drops `UnsafeCell` and `ManuallyDrop` and does not distinguish `*const T` from
 +        /// `*mut T`. It also drops the parameter types of function pointers and maps closures to `()`; such types are not
@@ -6959,7 +7247,7 @@ index 9621ba91..c53d370f 100644
 +                            ty::Const::new_param(self.tcx, ty::ParamConst::new(param.index, name)).into()
 +                        }
 +                    }
-                 });
++                });
 +                let trait_ref = self.tcx.impl_trait_ref(*impl_def_id).instantiate(self.tcx, args).skip_normalization();
 +                def_cpn.set_of_trait(&self.tcx.def_path_str(trait_ref.def_id));
 +                // The associated type's own lifetime params follow the trait's args, as in a projection type
@@ -6988,10 +7276,13 @@ index 9621ba91..c53d370f 100644
 +                });
 +                let ty = self.tcx.type_of(*item_def_id).instantiate(self.tcx, args).skip_normalization();
 +                Self::encode_ty(enc_ctx.tcx, &mut enc_ctx, ty, def_cpn.init_ty());
-             });
-         }
- 
-@@ -786,6 +1848,11 @@ use rustc_span::RemapPathScopeComponents;
++            });
++        }
++
+         fn encode_traits(
+             &mut self,
+             req_adt_defs: &mut Vec<ty::AdtDef<'tcx>>,
+@@ -786,6 +1868,11 @@ use rustc_span::RemapPathScopeComponents;
                  let mut trait_cpn = traits_cons_cpn.reborrow().init_h();
                  let name = self.tcx.def_path_str(trait_def_id);
                  trait_cpn.set_name(&name);
@@ -7003,7 +7294,7 @@ index 9621ba91..c53d370f 100644
                  let mut required_fns_cpn = trait_cpn.reborrow().init_required_fns();
                  for item in self
                      .tcx
-@@ -809,6 +1876,11 @@ use rustc_span::RemapPathScopeComponents;
+@@ -809,6 +1896,11 @@ use rustc_span::RemapPathScopeComponents;
                                          &hir_item.ident.span.data(),
                                          required_fn_cpn.reborrow().init_name_span(),
                                      );
@@ -7015,7 +7306,7 @@ index 9621ba91..c53d370f 100644
                                      Self::encode_unsafety(
                                          match fn_sig.header.safety {
                                              hir::HeaderSafety::SafeTargetFeatures => todo!(),
-@@ -816,22 +1888,75 @@ use rustc_span::RemapPathScopeComponents;
+@@ -816,22 +1908,75 @@ use rustc_span::RemapPathScopeComponents;
                                          },
                                          required_fn_cpn.reborrow().init_unsafety(),
                                      );
@@ -7096,7 +7387,7 @@ index 9621ba91..c53d370f 100644
                                      required_fn_cpn.fill_inputs(
                                          sig.inputs(),
                                          |input_cpn, input| {
-@@ -854,8 +1979,8 @@ use rustc_span::RemapPathScopeComponents;
+@@ -854,8 +1999,8 @@ use rustc_span::RemapPathScopeComponents;
                                      let contract: Vec<Box<GhostRange>> = self
                                          .annots
                                          .extract_if(|annot| {
@@ -7107,7 +7398,7 @@ index 9621ba91..c53d370f 100644
                                          })
                                          .collect();
                                      required_fn_cpn.fill_contract(&contract, |annot_cpn, annot| {
-@@ -868,6 +1993,31 @@ use rustc_span::RemapPathScopeComponents;
+@@ -868,6 +2013,31 @@ use rustc_span::RemapPathScopeComponents;
                          }
                      }
                  }
@@ -7139,7 +7430,7 @@ index 9621ba91..c53d370f 100644
                  traits_cpn = traits_cons_cpn.init_t();
              }
              req_adt_defs.extend(enc_ctx.get_req_adts());
-@@ -937,17 +2087,22 @@ use rustc_span::RemapPathScopeComponents;
+@@ -937,17 +2107,22 @@ use rustc_span::RemapPathScopeComponents;
                      body_cpn.reborrow().init_fn_sig_span(),
                  );
                  let body_span = body.span.data();
@@ -7173,7 +7464,7 @@ index 9621ba91..c53d370f 100644
                  let mut_annots = annots.extract_if(|annot| {
                      annot.kind == GhostRangeKind::Mut
                  }).map(|annot| {
-@@ -958,6 +2113,20 @@ use rustc_span::RemapPathScopeComponents;
+@@ -958,6 +2133,20 @@ use rustc_span::RemapPathScopeComponents;
                  Self::encode_body(&mut enc_ctx, body_cpn);
                  req_adt_defs.extend(enc_ctx.get_req_adts());
              });
@@ -7194,7 +7485,7 @@ index 9621ba91..c53d370f 100644
  
              // Encode directives
              vf_mir_cpn.fill_directives(&self.directives, |directive_cpn, directive| {
-@@ -1037,7 +2206,7 @@ use rustc_span::RemapPathScopeComponents;
+@@ -1037,7 +2226,7 @@ use rustc_span::RemapPathScopeComponents;
              adt_did: hir::def_id::DefId,
              mut adt_did_cpn: adt_def_id_cpn::Builder<'_>,
          ) {
@@ -7203,7 +7494,7 @@ index 9621ba91..c53d370f 100644
          }
  
          fn encode_adt_def(
-@@ -1098,6 +2267,47 @@ use rustc_span::RemapPathScopeComponents;
+@@ -1098,6 +2287,47 @@ use rustc_span::RemapPathScopeComponents;
              });
              adt_def_cpn.set_implements_drop(adt_def.has_dtor(tcx));
              adt_def_cpn.set_is_repr_c(adt_def.repr().c());
@@ -7251,17 +7542,62 @@ index 9621ba91..c53d370f 100644
          }
  
          fn encode_adt_kind(adt_kind: ty::AdtKind, mut adt_kind_cpn: adt_kind_cpn::Builder<'_>) {
-@@ -1146,6 +2356,9 @@ use rustc_span::RemapPathScopeComponents;
+@@ -1134,6 +2364,43 @@ use rustc_span::RemapPathScopeComponents;
+             }
+         }
+ 
++        /// Whether `ty` mentions an alias, such as an associated type, that stands for a type in which an UnsafeCell
++        /// occurs, or may occur. SOUNDNESS (G284): an alias that rustc can't resolve here may stand for anything, and
++        /// a kind of type that is not listed counts as "may". As in the translator's `ty_may_have_unsafe_cell`, the
++        /// type arguments of a struct are looked at, but not its fields: they count where the struct is defined.
++        fn alias_may_have_unsafe_cell(tcx: TyCtxt<'tcx>, typing_env: ty::TypingEnv<'tcx>, ty: ty::Ty<'tcx>) -> bool {
++            use ty::TypeVisitableExt;
++            ty.walk().filter_map(|arg| arg.as_type()).any(|alias| {
++                if !matches!(alias.kind(), ty::TyKind::Alias(..)) {
++                    return false;
++                }
++                if alias.has_escaping_bound_vars() {
++                    return true;
++                }
++                let Ok(resolved) = tcx.try_normalize_erasing_regions(typing_env, ty::Unnormalized::new(alias)) else {
++                    return true;
++                };
++                resolved.walk().filter_map(|arg| arg.as_type()).any(|part| match part.kind() {
++                    ty::TyKind::Adt(def, _) => def.is_unsafe_cell(),
++                    ty::TyKind::Bool
++                    | ty::TyKind::Char
++                    | ty::TyKind::Int(_)
++                    | ty::TyKind::Uint(_)
++                    | ty::TyKind::Float(_)
++                    | ty::TyKind::Param(_)
++                    | ty::TyKind::Never
++                    | ty::TyKind::Str
++                    | ty::TyKind::FnPtr(..)
++                    | ty::TyKind::RawPtr(..)
++                    | ty::TyKind::Ref(..)
++                    | ty::TyKind::Slice(_)
++                    | ty::TyKind::Array(..)
++                    | ty::TyKind::Tuple(_) => false,
++                    _ => true,
++                })
++            })
++        }
++
+         fn encode_field_def(
+             tcx: TyCtxt<'tcx>,
+             enc_ctx: &mut EncCtx<'tcx, 'a>,
+@@ -1146,6 +2413,10 @@ use rustc_span::RemapPathScopeComponents;
              let ty_cpn = fdef_cpn.reborrow().init_ty();
              let ty = tcx.type_of(fdef.did).instantiate_identity().skip_normalization();
              Self::encode_ty(tcx, enc_ctx, ty, ty_cpn);
 +            // In the ADT's own generic parameters: a type parameter without a `Copy` bound needs drop.
 +            let typing_env = ty::TypingEnv::post_analysis(tcx, tcx.parent(fdef.did));
 +            fdef_cpn.set_needs_drop(ty.needs_drop(tcx, typing_env));
++            fdef_cpn.set_alias_may_have_unsafe_cell(Self::alias_may_have_unsafe_cell(tcx, typing_env, ty));
              let vis_cpn = fdef_cpn.reborrow().init_vis();
              Self::encode_visibility(fdef.vis, vis_cpn);
              let span_cpn = fdef_cpn.init_span();
-@@ -1163,6 +2376,55 @@ use rustc_span::RemapPathScopeComponents;
+@@ -1163,6 +2434,55 @@ use rustc_span::RemapPathScopeComponents;
              }
          }
  
@@ -7317,7 +7653,7 @@ index 9621ba91..c53d370f 100644
          fn encode_clause(
              enc_ctx: &mut EncCtx<'tcx, 'a>,
              clause: &(ty::Clause<'tcx>, rustc_span::Span),
-@@ -1190,7 +2452,7 @@ use rustc_span::RemapPathScopeComponents;
+@@ -1190,7 +2510,7 @@ use rustc_span::RemapPathScopeComponents;
                              _ => todo!()
                          }
                      }));
@@ -7326,7 +7662,7 @@ index 9621ba91..c53d370f 100644
                      trait_cpn.fill_args(trait_clause.trait_ref.args, |arg_cpn, arg| {
                          Self::encode_gen_arg(enc_ctx.tcx, enc_ctx, arg, arg_cpn);
                      });
-@@ -1212,7 +2474,7 @@ use rustc_span::RemapPathScopeComponents;
+@@ -1212,7 +2532,7 @@ use rustc_span::RemapPathScopeComponents;
                          }
                      }));
                      let mut proj_term_cpn = proj_cpn.reborrow().init_projection_term();
@@ -7335,7 +7671,7 @@ index 9621ba91..c53d370f 100644
                      proj_term_cpn.fill_args(projection_clause.projection_term.args, |arg_cpn, arg| {
                          Self::encode_gen_arg(enc_ctx.tcx, enc_ctx, arg, arg_cpn);
                      });
-@@ -1224,6 +2486,11 @@ use rustc_span::RemapPathScopeComponents;
+@@ -1224,6 +2544,11 @@ use rustc_span::RemapPathScopeComponents;
                              Self::encode_typesystem_constant(enc_ctx.tcx, enc_ctx, &const_, term_cpn.init_const()),
                      }
                  }
@@ -7347,7 +7683,7 @@ index 9621ba91..c53d370f 100644
                  _ => clause_cpn.set_ignored(()),
              }
          }
-@@ -1266,6 +2533,17 @@ use rustc_span::RemapPathScopeComponents;
+@@ -1266,6 +2591,17 @@ use rustc_span::RemapPathScopeComponents;
  
              let def_id = body.source.def_id();
  
@@ -7365,7 +7701,7 @@ index 9621ba91..c53d370f 100644
              let kind = tcx.def_kind(def_id);
              let is_closure = match kind {
                  hir::def::DefKind::Fn | hir::def::DefKind::AssocFn => {
-@@ -1281,6 +2559,9 @@ use rustc_span::RemapPathScopeComponents;
+@@ -1281,6 +2617,9 @@ use rustc_span::RemapPathScopeComponents;
                                      if let Some(drop_did) = tcx.lang_items().drop_trait() {
                                          if trait_did == drop_did {
                                              body_cpn.set_is_drop_fn(true);
@@ -7375,7 +7711,7 @@ index 9621ba91..c53d370f 100644
                                          }
                                      }
                                  }
-@@ -1297,7 +2578,7 @@ use rustc_span::RemapPathScopeComponents;
+@@ -1297,7 +2636,7 @@ use rustc_span::RemapPathScopeComponents;
                  _ => std::todo!("Unsupported definition kind"),
              };
  
@@ -7384,7 +7720,7 @@ index 9621ba91..c53d370f 100644
              body_cpn.set_def_path(&def_path);
  
              let parent_module = tcx.parent_module_from_def_id(def_id.expect_local());
-@@ -1305,12 +2586,10 @@ use rustc_span::RemapPathScopeComponents;
+@@ -1305,12 +2644,10 @@ use rustc_span::RemapPathScopeComponents;
                  body_cpn.set_module_def_path(&tcx.def_path_str(parent_module.to_def_id()));
              }
  
@@ -7401,7 +7737,7 @@ index 9621ba91..c53d370f 100644
  
              if let Some(impl_did) = tcx.impl_of_assoc(def_id) {
                  let impl_hir_gens = tcx.hir_get_generics(impl_did.expect_local()).unwrap();
-@@ -1327,9 +2606,27 @@ use rustc_span::RemapPathScopeComponents;
+@@ -1327,9 +2664,27 @@ use rustc_span::RemapPathScopeComponents;
                  );
  
                  let impl_clauses = tcx.clauses_of(impl_did).clauses;
@@ -7430,7 +7766,7 @@ index 9621ba91..c53d370f 100644
              }
  
              if !is_closure {
-@@ -1348,6 +2645,21 @@ use rustc_span::RemapPathScopeComponents;
+@@ -1348,6 +2703,21 @@ use rustc_span::RemapPathScopeComponents;
                  },
              );
  
@@ -7452,7 +7788,7 @@ index 9621ba91..c53d370f 100644
              let clauses = tcx.clauses_of(def_id).clauses;
              trace!("Encoding clauses: {:?}", clauses);
              body_cpn
-@@ -1356,6 +2668,29 @@ use rustc_span::RemapPathScopeComponents;
+@@ -1356,6 +2726,29 @@ use rustc_span::RemapPathScopeComponents;
                      Self::encode_clause(enc_ctx, clause, clause_cpn);
                  });
  
@@ -7482,7 +7818,7 @@ index 9621ba91..c53d370f 100644
              if !is_closure {
                  let contract_cpn = body_cpn.reborrow().init_contract();
                  let body_contract_span = crate::span_utils::body_contract_span(tcx, body);
-@@ -1390,24 +2725,21 @@ use rustc_span::RemapPathScopeComponents;
+@@ -1390,24 +2783,21 @@ use rustc_span::RemapPathScopeComponents;
                  );
              } else {
                  let closure_ty = tcx.type_of(def_id).skip_binder();
@@ -7518,7 +7854,7 @@ index 9621ba91..c53d370f 100644
                          def_path
                      );
                  }
-@@ -1758,6 +3090,24 @@ use rustc_span::RemapPathScopeComponents;
+@@ -1758,6 +3148,24 @@ use rustc_span::RemapPathScopeComponents;
              local_decl.mutability
          }
  
@@ -7543,7 +7879,7 @@ index 9621ba91..c53d370f 100644
          fn encode_local_decl(
              tcx: TyCtxt<'tcx>,
              enc_ctx: &mut EncCtx<'tcx, 'a>,
-@@ -1840,15 +3190,39 @@ use rustc_span::RemapPathScopeComponents;
+@@ -1840,15 +3248,39 @@ use rustc_span::RemapPathScopeComponents;
                      Self::encode_ty_fn_def(tcx, enc_ctx, def_id, substs, fn_def_ty_cpn);
                  }
                  ty::TyKind::FnPtr(binder, header) => {
@@ -7585,7 +7921,7 @@ index 9621ba91..c53d370f 100644
                      if preds.len() == 1 {
                          let pred = preds[0];
                          if let Some(pred) = pred.no_bound_vars() {
-@@ -1856,7 +3230,7 @@ use rustc_span::RemapPathScopeComponents;
+@@ -1856,7 +3288,7 @@ use rustc_span::RemapPathScopeComponents;
                                  ty::ExistentialPredicate::Trait(trait_ref) => {
                                      if trait_ref.args.is_empty() {
                                          dynamic_ty_cpn.set_is_just_trait(true);
@@ -7594,7 +7930,7 @@ index 9621ba91..c53d370f 100644
                                      }
                                  }
                                  _ => {}
-@@ -1866,7 +3240,7 @@ use rustc_span::RemapPathScopeComponents;
+@@ -1866,7 +3298,7 @@ use rustc_span::RemapPathScopeComponents;
                  }
                  ty::TyKind::Closure(def_id, gen_args) => {
                      let mut closure_ty_cpn = ty_kind_cpn.init_closure();
@@ -7603,7 +7939,7 @@ index 9621ba91..c53d370f 100644
                      closure_ty_cpn.fill_substs(gen_args.iter(), |gen_arg_cpn, gen_arg| {
                          Self::encode_gen_arg(tcx, enc_ctx, gen_arg, gen_arg_cpn);
                      });
-@@ -1889,7 +3263,7 @@ use rustc_span::RemapPathScopeComponents;
+@@ -1889,7 +3321,7 @@ use rustc_span::RemapPathScopeComponents;
                          ty::AliasTyKind::Free { def_id } => (crate::vf_mir_capnp::AliasTyKind::Free, def_id),
                      };
                      alias_ty_cpn.set_kind(kind_cpn);
@@ -7612,7 +7948,7 @@ index 9621ba91..c53d370f 100644
                      alias_ty_cpn.fill_args(alias_ty.args, |arg_cpn, arg| {
                          Self::encode_gen_arg(tcx, enc_ctx, arg, arg_cpn);
                      });
-@@ -1994,7 +3368,7 @@ use rustc_span::RemapPathScopeComponents;
+@@ -1994,7 +3426,7 @@ use rustc_span::RemapPathScopeComponents;
              substs: ty::GenericArgsRef<'tcx>,
              mut fn_def_ty_cpn: fn_def_ty_cpn::Builder<'_>,
          ) {
@@ -7621,7 +7957,7 @@ index 9621ba91..c53d370f 100644
              let late_bound_generic_param_count =
                  tcx.fn_sig(*def_id).skip_binder().bound_vars().len();
              debug!(
-@@ -2007,6 +3381,13 @@ use rustc_span::RemapPathScopeComponents;
+@@ -2007,6 +3439,13 @@ use rustc_span::RemapPathScopeComponents;
              let mut id_cpn = fn_def_ty_cpn.reborrow().init_id();
              id_cpn.set_name(&def_path);
  
@@ -7635,7 +7971,7 @@ index 9621ba91..c53d370f 100644
              let substs_cpn = fn_def_ty_cpn.init_substs(substs.len());
              Self::encode_ty_args(enc_ctx, substs, substs_cpn);
          }
-@@ -2042,6 +3423,9 @@ use rustc_span::RemapPathScopeComponents;
+@@ -2042,6 +3481,9 @@ use rustc_span::RemapPathScopeComponents;
                  },
                  ty::RegionKind::ReLateParam(_debruijn_index) => bug!(),
                  ty::RegionKind::ReStatic => region_cpn.set_id("'static"),
@@ -7645,7 +7981,7 @@ index 9621ba91..c53d370f 100644
                  ty::RegionKind::ReVar(_) | ty::RegionKind::ReErased => {
                      // Todo @Nima: We should find a mapping of `RegionVid`s and lifetime variable names at `hir`
                      region_cpn.set_id(/*&format!("{:?}", region)*/ "'<erased>");
-@@ -2257,6 +3641,13 @@ use rustc_span::RemapPathScopeComponents;
+@@ -2257,6 +3699,13 @@ use rustc_span::RemapPathScopeComponents;
                      }
                      let typing_env = enc_ctx.body().typing_env(tcx);
                      ref_data_cpn.set_place_does_not_need_drop(!place_ty.ty.needs_drop(tcx, typing_env));
@@ -7659,7 +7995,7 @@ index 9621ba91..c53d370f 100644
                  }
                  mir::Rvalue::ThreadLocalRef(def_id) => rvalue_cpn.set_thread_local_ref(()),
                  mir::Rvalue::RawPtr(raw_ptr_kind, place) => {
-@@ -2267,6 +3658,7 @@ use rustc_span::RemapPathScopeComponents;
+@@ -2267,6 +3716,7 @@ use rustc_span::RemapPathScopeComponents;
                          mir::RawPtrKind::Const => mir::Mutability::Not,
                          mir::RawPtrKind::FakeForPtrMetadata => mir::Mutability::Mut,
                      }, mutability_cpn);
@@ -7667,7 +8003,7 @@ index 9621ba91..c53d370f 100644
                      let place_cpn = raw_ptr_data_cpn.init_place();
                      Self::encode_place(enc_ctx, place, place_cpn);
                  }
-@@ -2290,6 +3682,9 @@ use rustc_span::RemapPathScopeComponents;
+@@ -2290,6 +3740,9 @@ use rustc_span::RemapPathScopeComponents;
                      }
                      let operand_cpn = cast_data_cpn.reborrow().init_operand();
                      Self::encode_operand(tcx, enc_ctx, operand, operand_cpn);
@@ -7677,7 +8013,7 @@ index 9621ba91..c53d370f 100644
                      let ty_cpn = cast_data_cpn.init_ty();
                      Self::encode_ty(tcx, enc_ctx, *ty, ty_cpn);
                  }
-@@ -2402,7 +3797,7 @@ use rustc_span::RemapPathScopeComponents;
+@@ -2402,7 +3855,7 @@ use rustc_span::RemapPathScopeComponents;
                  }
                  mir::AggregateKind::Closure(def_id, gen_args) => {
                      let mut closure_data_cpn = agg_kind_cpn.init_closure();
@@ -7686,7 +8022,7 @@ index 9621ba91..c53d370f 100644
                      closure_data_cpn.fill_gen_args(gen_args.iter(), |gen_arg_cpn, gen_arg| {
                          Self::encode_gen_arg(enc_ctx.tcx, enc_ctx, gen_arg, gen_arg_cpn);
                      });
-@@ -2440,6 +3835,9 @@ use rustc_span::RemapPathScopeComponents;
+@@ -2440,6 +3893,9 @@ use rustc_span::RemapPathScopeComponents;
                  mir::BinOp::Ge => bin_op_cpn.set_ge(()),
                  mir::BinOp::Gt => bin_op_cpn.set_gt(()),
                  mir::BinOp::Offset => bin_op_cpn.set_offset(()),
@@ -7696,18 +8032,27 @@ index 9621ba91..c53d370f 100644
                  _ => todo!(),
              }
          }
-@@ -2532,6 +3930,26 @@ use rustc_span::RemapPathScopeComponents;
+@@ -2532,6 +3988,35 @@ use rustc_span::RemapPathScopeComponents;
                      Self::encode_place(enc_ctx, place, drop_data_cpn.reborrow().init_place());
                      Self::encode_basic_block_id(*target, drop_data_cpn.reborrow().init_target());
                      Self::encode_unwind_action(unwind, drop_data_cpn.reborrow().init_unwind_action());
 +                    // G43: a struct of this crate with a Drop impl and no field that needs drop is dropped by
 +                    // exactly a call of its `drop`. Rust requires Drop impls to be generic over all the ADT's
 +                    // parameters (E0366), so the ADT's arguments are the impl method's arguments.
-+                    let place_ty = place.ty(&enc_ctx.body().local_decls, tcx).ty;
++                    let mut place_ty = place.ty(&enc_ctx.body().local_decls, tcx).ty;
++                    let typing_env = enc_ctx.body().typing_env(tcx);
++                    match crate::callee_bounds::real_ty(tcx, typing_env, place_ty) {
++                        None => drop_data_cpn.set_bounds_unknown(true),
++                        Some(real_ty) if real_ty != place_ty => {
++                            let real_ty_cpn = drop_data_cpn.reborrow().init_real_ty().init_something();
++                            Self::encode_ty(tcx, enc_ctx, real_ty, real_ty_cpn);
++                            place_ty = real_ty;
++                        }
++                        Some(_) => {}
++                    }
 +                    if let ty::TyKind::Adt(adt_def, args) = place_ty.kind() {
 +                        if adt_def.did().is_local() && adt_def.is_struct() {
 +                            if let Some(dtor) = tcx.adt_destructor(adt_def.did()) {
-+                                let typing_env = enc_ctx.body().typing_env(tcx);
 +                                let fields_need_no_drop = adt_def
 +                                    .all_fields()
 +                                    .all(|f| !f.ty(tcx, args).skip_normalization().needs_drop(tcx, typing_env));
@@ -7723,7 +8068,7 @@ index 9621ba91..c53d370f 100644
                  }
                  mir::TerminatorKind::TailCall { .. } => terminator_kind_cpn.set_tail_call(()),
                  mir::TerminatorKind::Assert {
-@@ -2603,8 +4021,16 @@ use rustc_span::RemapPathScopeComponents;
+@@ -2603,8 +4088,16 @@ use rustc_span::RemapPathScopeComponents;
              let func_cpn = fn_call_data_cpn.reborrow().init_func();
              let func_span_opt = Self::encode_operand(tcx, enc_ctx, func, func_cpn);
  
@@ -7742,14 +8087,18 @@ index 9621ba91..c53d370f 100644
                  Self::encode_operand(tcx, enc_ctx, &arg.node, arg_cpn);
              });
  
-@@ -2625,6 +4051,18 @@ use rustc_span::RemapPathScopeComponents;
+@@ -2625,6 +4118,22 @@ use rustc_span::RemapPathScopeComponents;
              let call_span_data_cpn = fn_call_data_cpn.reborrow().init_call_span();
              Self::encode_span_data(tcx, &fn_span.data(), call_span_data_cpn);
  
 +            if let Some((def_id, substs)) = func.const_fn_def() {
 +                let typing_env = enc_ctx.body().typing_env(tcx);
-+                match crate::trait_args::real_args(tcx, typing_env, def_id, substs) {
-+                    None => fn_call_data_cpn.set_trait_args_unknown(true),
++                let trait_substs = crate::trait_args::real_args(tcx, typing_env, def_id, substs);
++                if trait_substs.is_none() {
++                    fn_call_data_cpn.set_trait_args_unknown(true);
++                }
++                match crate::callee_bounds::real_fn_args(tcx, typing_env, def_id, trait_substs.unwrap_or(substs)) {
++                    None => fn_call_data_cpn.set_bounds_unknown(true),
 +                    Some(real_substs) if real_substs != substs => {
 +                        let real_substs_cpn = fn_call_data_cpn.reborrow().init_real_substs(real_substs.len());
 +                        Self::encode_ty_args(enc_ctx, real_substs, real_substs_cpn);
@@ -7761,7 +8110,7 @@ index 9621ba91..c53d370f 100644
              if let Some(func_span) = func_span_opt {
                  let func_span_hi = func_span.hi();
                  let ghost_generic_arg_lists: Vec<_> = enc_ctx
-@@ -2724,7 +4162,12 @@ use rustc_span::RemapPathScopeComponents;
+@@ -2724,7 +4233,12 @@ use rustc_span::RemapPathScopeComponents;
                          Self::encode_ty(tcx, enc_ctx, *ty, val_cpn.init_ty());
                      } else {
                          let mut unevaluated_cpn = const_cpn.init_unevaluated();
@@ -7775,7 +8124,7 @@ index 9621ba91..c53d370f 100644
                          unevaluated_cpn.fill_args(unevaluated_const.args, |arg_cpn, arg| {
                              Self::encode_gen_arg(tcx, enc_ctx, arg, arg_cpn);
                          });
-@@ -2734,6 +4177,32 @@ use rustc_span::RemapPathScopeComponents;
+@@ -2734,6 +4248,32 @@ use rustc_span::RemapPathScopeComponents;
              }
          }
  
@@ -7808,7 +8157,7 @@ index 9621ba91..c53d370f 100644
          fn encode_typesystem_constant(
              tcx: TyCtxt<'tcx>,
              enc_ctx: &mut EncCtx<'tcx, 'a>,
-@@ -2780,6 +4249,7 @@ use rustc_span::RemapPathScopeComponents;
+@@ -2780,6 +4320,7 @@ use rustc_span::RemapPathScopeComponents;
                  // Used to hold computed value.
                  CK::Value(value) => {
                      let mut value_cpn = const_kind_cpn.init_value();
@@ -7816,7 +8165,7 @@ index 9621ba91..c53d370f 100644
                      Self::encode_ty(tcx, enc_ctx, value.ty, value_cpn.reborrow().init_ty());
                      Self::encode_val_tree(tcx, enc_ctx, &value.valtree, value_cpn.init_val_tree());
                  }
-@@ -2821,14 +4291,33 @@ use rustc_span::RemapPathScopeComponents;
+@@ -2821,14 +4362,33 @@ use rustc_span::RemapPathScopeComponents;
              match alloc {
                  rustc_middle::mir::interpret::GlobalAlloc::Function{..} => global_alloc_cpn.set_function(()),
                  rustc_middle::mir::interpret::GlobalAlloc::VTable(_, _) => global_alloc_cpn.set_v_table(()),
@@ -7852,7 +8201,7 @@ index 9621ba91..c53d370f 100644
                  }
                  rustc_middle::mir::interpret::GlobalAlloc::TypeId{..} => global_alloc_cpn.set_type_id(()),
              }
-@@ -2977,12 +4466,29 @@ use rustc_span::RemapPathScopeComponents;
+@@ -2977,12 +4537,29 @@ use rustc_span::RemapPathScopeComponents;
                       */
                      PlaceKind::Other
                  }
@@ -9815,10 +10164,10 @@ index 00000000..d82eb201
 +}
 diff --git a/src/rust_frontend/vf_mir_exporter/src/trait_args.rs b/src/rust_frontend/vf_mir_exporter/src/trait_args.rs
 new file mode 100644
-index 00000000..5ccedb6c
+index 00000000..c7639a07
 --- /dev/null
 +++ b/src/rust_frontend/vf_mir_exporter/src/trait_args.rs
-@@ -0,0 +1,185 @@
+@@ -0,0 +1,189 @@
 +//! The real generic arguments of a call through a trait (G242).
 +//!
 +//! MIR erases the lifetimes in a call's generic arguments. A fn that is verified for every lifetime may be given any lifetime in
@@ -9837,7 +10186,7 @@ index 00000000..5ccedb6c
 +use std::collections::HashMap;
 +
 +/// The first region variable that stands for tied lifetimes. (MIR bodies have no region variables at this point.)
-+const FIRST_TIED: u32 = 0x1000_0000;
++pub const FIRST_TIED: u32 = 0x1000_0000;
 +
 +/// The name under which a region variable is exported, if it stands for tied lifetimes.
 +pub fn tied_lifetime_name(vid: ty::RegionVid) -> Option<String> {
@@ -9861,15 +10210,19 @@ index 00000000..5ccedb6c
 +    }
 +    let mut next = FIRST_TIED;
 +    let trait_args = real_trait_args(tcx, typing_env, trait_did, trait_args, &mut next, 0)?;
-+    // A variable that occurs once is not tied to anything.
++    let trait_args = erase_untied(tcx, trait_args);
++    Some(tcx.mk_args_from_iter(trait_args.iter().chain(args.iter().skip(n))))
++}
++
++/// Erases each variable that occurs once in `value`: it is not tied to anything.
++pub fn erase_untied<'tcx, T: TypeFoldable<TyCtxt<'tcx>> + Copy>(tcx: TyCtxt<'tcx>, value: T) -> T {
 +    let mut counts: HashMap<ty::Region<'tcx>, usize> = HashMap::new();
-+    for r in free_regions(tcx, trait_args) {
++    for r in free_regions(tcx, value) {
 +        *counts.entry(r).or_default() += 1;
 +    }
-+    let trait_args = ty::fold_regions(tcx, trait_args,|r, _| {
++    ty::fold_regions(tcx, value, |r, _| {
 +        if r.is_var() && counts.get(&r) == Some(&1) { tcx.lifetimes.re_erased } else { r }
-+    });
-+    Some(tcx.mk_args_from_iter(trait_args.iter().chain(args.iter().skip(n))))
++    })
 +}
 +
 +/// Each lifetime in the result is either a real one or a variable. The trait is implemented for every choice of the variables.
@@ -10494,7 +10847,7 @@ index 429a969e..d9de398e 100644
  module Aux = struct
    open Ast
 diff --git a/src/rust_frontend/vf_mir_translator/vf_mir_translator.ml b/src/rust_frontend/vf_mir_translator/vf_mir_translator.ml
-index 4e237a61..99bb18b5 100644
+index 4e237a61..78ce392b 100644
 --- a/src/rust_frontend/vf_mir_translator/vf_mir_translator.ml
 +++ b/src/rust_frontend/vf_mir_translator/vf_mir_translator.ml
 @@ -6,6 +6,32 @@ module LocAux = Src_loc_aux
@@ -10595,7 +10948,24 @@ index 4e237a61..99bb18b5 100644
                 ],
                 Static ) ))
  
-@@ -1092,15 +1132,29 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
+@@ -1069,8 +1109,15 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
+           { size; own; shr; full_bor_content; points_to; pointee_fbc = None };
+     }
+ 
+-  and translate_alias_ty ({kind; def_id; args={kind=Type self_ty}::args}: D.ty_kind_alias_ty) loc =
++  and translate_alias_ty ({kind; def_id; args}: D.ty_kind_alias_ty) loc =
+     let open Ast in
++    let self_ty, args =
++      match args with
++      | {kind=Type self_ty}::args -> self_ty, args
++      | _ ->
++        (* For example an `impl Trait` in a place without type parameters. An associated type has the implementing type as its first argument. *)
++        static_error loc (Printf.sprintf "This type is not yet supported: %s" def_id) None
++    in
+     let* self_ty = translate_ty self_ty loc in
+     let* gen_args = ListAux.try_map (fun arg -> translate_generic_arg arg loc) args in
+     let targs =
+@@ -1092,15 +1139,29 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
      let alias_name = String.sub def_id (def_id_separator + 1) (String.length def_id - def_id_separator - 1) in
      let vf_ty = ProjectionTypeExpr (loc, self_ty.vf_ty, trait_name, vf_targs, alias_name) in
      let size = SizeofExpr (loc, TypeExpr vf_ty) in
@@ -10629,7 +10999,7 @@ index 4e237a61..99bb18b5 100644
      in
      let points_to tid l vid_op =
        let* pat = RustBelt.Aux.vid_op_to_var_pat vid_op loc in
-@@ -1189,9 +1243,11 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
+@@ -1189,9 +1250,11 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
        Error
          (Printf.sprintf "Expressing the full borrow content of %s values is not yet supported" ref_ty_name)
      in
@@ -10643,7 +11013,7 @@ index 4e237a61..99bb18b5 100644
      in
      {
        Mir.vf_ty;
-@@ -1235,7 +1291,7 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
+@@ -1235,7 +1298,7 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
      in
      let size = SizeofExpr (loc, TypeExpr vf_ty) in
      let own tid vs =
@@ -10652,7 +11022,7 @@ index 4e237a61..99bb18b5 100644
      in
      let shr lft tid l =
        Error "Expressing shared ownership of *const/mut [_] values is not yet supported"
-@@ -1244,10 +1300,11 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
+@@ -1244,10 +1307,11 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
        Error
          "Expressing the full borrow content of *const/mut [_] values is not yet supported"
      in
@@ -10667,7 +11037,7 @@ index 4e237a61..99bb18b5 100644
      in
      {
        Mir.vf_ty;
-@@ -1329,8 +1386,25 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
+@@ -1329,8 +1393,25 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
                      [ LitPat (CastExpr (loc, ManifestTypeExpr (loc, InductiveType ("pointer", [])), Var (loc, l))) ],
                      Static ) )
            in
@@ -10693,7 +11063,7 @@ index 4e237a61..99bb18b5 100644
                 ( loc,
                   CallExpr
                     ( loc,
-@@ -1352,7 +1426,7 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
+@@ -1352,7 +1433,7 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
                         LitPat (Var (loc, value_id));
                         LitPat (CallExpr (loc, "own", [ elem_ty_expr ], [], [ LitPat tid ], Static));
                       ],
@@ -10702,7 +11072,7 @@ index 4e237a61..99bb18b5 100644
      in
      {
        Mir.vf_ty;
-@@ -1377,7 +1451,7 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
+@@ -1377,7 +1458,7 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
          (* A const generic parameter used as a const generic argument; it is a
             VeriFast type parameter, just like a type parameter is. *)
          | Param {name} -> Ast.IdentTypeExpr (loc, None, name)
@@ -10711,7 +11081,7 @@ index 4e237a61..99bb18b5 100644
            begin match val_tree with
            | Leaf {data; size} ->
                let v = DecoderAux.uint128_get data in
-@@ -1396,10 +1470,18 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
+@@ -1396,10 +1477,18 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
                      else i
                    in
                    Ast.LiteralConstTypeExpr (loc, Z.of_int128 i)
@@ -10732,7 +11102,7 @@ index 4e237a61..99bb18b5 100644
                failwith "Unsupported constant value tree"
            end
          | _ -> 
-@@ -1516,7 +1598,7 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
+@@ -1516,7 +1605,7 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
      let size_expr = SizeofExpr (loc, TypeExpr vf_ty) in
      let own tid vs = Ok (True loc) in
      let fbc_name = "raw_ptr_full_borrow_content" in
@@ -10741,7 +11111,7 @@ index 4e237a61..99bb18b5 100644
      let points_to tid l vid_op =
        let* pat = RustBelt.Aux.vid_op_to_var_pat vid_op loc in
        Ok (PointsTo (loc, l, RegularPointsTo, pat))
-@@ -1529,7 +1611,7 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
+@@ -1529,7 +1618,7 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
              {
                size = size_expr;
                own;
@@ -10750,7 +11120,7 @@ index 4e237a61..99bb18b5 100644
                full_bor_content;
                points_to;
                pointee_fbc = None;
-@@ -1736,50 +1818,81 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
+@@ -1736,50 +1825,81 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
               (extract_implicit_outlives_clauses_from_generic_arg regions)
      | _ -> []
  
@@ -10814,8 +11184,8 @@ index 4e237a61..99bb18b5 100644
 +  and generic_arg_has_unverified_fn (arg : D.generic_arg) =
 +    match arg.kind with Type ty -> ty_has_unverified_fn ty | Lifetime _ | Const _ -> false
 +
-+  (* Whether an UnsafeCell occurs in a type as it is written, or may occur in it. An associated type is treated as a type parameter: it can stand for an
-+     UnsafeCell, but then is_Send_S_lemma and is_Sync_S_lemma don't know that either, so they can't contradict is_Send_S_def and is_Sync_S_def. *)
++  (* Whether an UnsafeCell occurs in the type of a field as it is written, or may occur in it. What an associated type stands for is not looked at here:
++     the exporter does that (alias_may_have_unsafe_cell). *)
 +  and ty_may_have_unsafe_cell ({ kind } : D.ty) =
 +    let in_args =
 +      List.exists (fun (arg : D.generic_arg) -> match arg.kind with Type ty -> ty_may_have_unsafe_cell ty | Lifetime _ | Const _ -> false)
@@ -10824,7 +11194,7 @@ index 4e237a61..99bb18b5 100644
 +    match kind with
 +    | Bool | Int _ | UInt _ | Char | Float _ | Param _ | Never | Str -> false
 +    | Adt { id; substs } -> translate_adt_def_id id = "std::cell::UnsafeCell" || in_args substs
-+    | Alias { args } -> in_args args
++    | Alias _ -> false
 +    | FnPtr _ -> false (* Always Send and Sync *)
 +    | RawPtr { ty } -> ty_may_have_unsafe_cell ty
 +    | Ref { ty } -> ty_may_have_unsafe_cell ty
@@ -10875,7 +11245,7 @@ index 4e237a61..99bb18b5 100644
  
    and translate_ty_const_kind (ck_cpn : D.const_kind) (loc : Ast.loc) =
      let open VfMirRd.ConstKind in
-@@ -1809,13 +1922,33 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
+@@ -1809,13 +1929,33 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
      let* elem_ty_info = translate_ty elem_ty_cpn loc in
      let elem_ty = elem_ty_info.vf_ty in
      let len_cpn = array_ty_cpn.size in
@@ -10914,7 +11284,7 @@ index 4e237a61..99bb18b5 100644
      let size = Ast.SizeofExpr (loc, TypeExpr vf_ty) in
      let own tid vs =
        Error "Expressing ownership of an array is not yet supported"
-@@ -1834,10 +1967,26 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
+@@ -1834,10 +1974,26 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
            size;
            own;
            shr =
@@ -10944,7 +11314,7 @@ index 4e237a61..99bb18b5 100644
            full_bor_content;
            points_to;
            pointee_fbc = None;
-@@ -1878,6 +2027,37 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
+@@ -1878,6 +2034,37 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
      in
      Ok { Mir.vf_ty; interp }
  
@@ -10982,7 +11352,7 @@ index 4e237a61..99bb18b5 100644
    and translate_ty (ty_cpn : D.ty) (loc : Ast.loc) =
      let open Ast in
      let kind_cpn = ty_cpn.kind in
-@@ -1895,10 +2075,50 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
+@@ -1895,10 +2082,50 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
      | FnDef fn_def_ty_cpn -> translate_fn_def_ty fn_def_ty_cpn loc
      | FnPtr fn_ptr_ty_cpn -> translate_fn_ptr_ty fn_ptr_ty_cpn loc
      | Dynamic _ -> Ast.static_error loc "Dynamic types are not yet supported" None
@@ -11037,7 +11407,7 @@ index 4e237a61..99bb18b5 100644
      | CoroutineClosure ->
          Ast.static_error loc "Coroutine closure types are not yet supported"
            None
-@@ -1916,7 +2136,7 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
+@@ -1916,7 +2143,7 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
          Ast.static_error loc "Placeholder types are not yet supported" None
      | Infer -> Ast.static_error loc "Infer types are not yet supported" None
      | Error -> Ast.static_error loc "Error types are not yet supported" None
@@ -11046,7 +11416,7 @@ index 4e237a61..99bb18b5 100644
      | Array array_ty_cpn -> translate_array_ty array_ty_cpn loc
      | Pattern -> Ast.static_error loc "Pattern types are not yet supported" None
      | Slice ty_cpn -> translate_slice_ty ty_cpn loc
-@@ -1930,6 +2150,8 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
+@@ -1930,6 +2157,8 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
      adt_defs : Mir.adt_def_tr list;
      directives : Mir.annot list;
      fn_specializer : string -> D.generic_arg list -> string * D.generic_arg list;
@@ -11055,7 +11425,7 @@ index 4e237a61..99bb18b5 100644
    }
  
    type var_id_trs_entry = { id : string; internal_name : string }
-@@ -1948,6 +2170,19 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
+@@ -1948,6 +2177,19 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
        let var_id_trs_map_ref = Args.var_id_trs_map_ref
        let ghost_stmts = ref Args.ghost_stmts
        let body_imp_loc = Args.body_imp_loc
@@ -11075,7 +11445,7 @@ index 4e237a61..99bb18b5 100644
        let body_tr_defs_ctx = Args.body_tr_defs_ctx
  
        let fetch_ghost_stmts_before (l : Ast.loc0) =
-@@ -2041,10 +2276,30 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
+@@ -2041,10 +2283,30 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
        | Field of string option * int
        | Downcast of int
        | BoxAsNonNull
@@ -11107,7 +11477,7 @@ index 4e237a61..99bb18b5 100644
        | Deref ->
          Rocq_writer.rocq_print_ident TranslatorArgs.rocq_writer "Deref";
          Deref
-@@ -2091,6 +2346,31 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
+@@ -2091,6 +2353,31 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
              let name = match name with Some name -> name | None -> string_of_int field_idx in
              let e1, e1_is_mutable = iter elems in
              (Ast.Select (loc, e1, name), e1_is_mutable)
@@ -11139,7 +11509,7 @@ index 4e237a61..99bb18b5 100644
          | Downcast _ :: _ -> failwith "Not yet supported: Downcast _::_"
          | BoxAsNonNull :: _ -> Ast.EmpAsn loc, false (* Dummy result; never used *)
        in
-@@ -2112,7 +2392,7 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
+@@ -2112,7 +2399,7 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
            Rocq_writer.rocq_print_small_list TranslatorArgs.rocq_writer @@ fun () ->
              projection_cpn |> List.map @@ fun pe_cpn ->
                Rocq_writer.rocq_print_small_list_element TranslatorArgs.rocq_writer @@ fun () ->
@@ -11148,7 +11518,7 @@ index 4e237a61..99bb18b5 100644
        in
        Ok
          (translate_projection loc (List.rev place_elems)
-@@ -2166,6 +2446,8 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
+@@ -2166,6 +2453,8 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
            | Ast.ManifestTypeExpr (_, Ast.StructType (sn, _))
              when sn = TrTyTuple.tuple0_name ->
                translate_unit_constant loc
@@ -11157,7 +11527,7 @@ index 4e237a61..99bb18b5 100644
            | _ -> failwith "Todo: ConstValue::ZeroSized")
        | Slice _ -> failwith "Todo: ConstValue::Slice"
  
-@@ -2293,8 +2575,8 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
+@@ -2293,8 +2582,8 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
              tmp_rvalue_binders := !tmp_rvalue_binders @ [ rvalue_binder ];
              Ok (Ast.Var (loc, tmp_var_name))
          | `TrTypedConstantFn _ ->
@@ -11168,12 +11538,12 @@ index 4e237a61..99bb18b5 100644
          | `TrTypedConstantScalar expr -> Ok expr
        in
        let* oprs =
-@@ -2322,14 +2604,21 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
+@@ -2322,14 +2611,21 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
  
      let translate_fn_call_rexpr (callee_cpn : OperandRd.t)
          (args_cpn : OperandRd.t list) (call_loc : Ast.loc) (fn_loc : Ast.loc)
 -        (ghost_generic_arg_list_opt_cpn : OptionRd.t) =
-+        (ghost_generic_arg_list_opt_cpn : OptionRd.t) (real_substs : D.generic_arg list) (trait_args_unknown : bool) =
++        (ghost_generic_arg_list_opt_cpn : OptionRd.t) (real_substs : D.generic_arg list) (trait_args_unknown : bool) (bounds_unknown : bool) =
        let has_closure_substs =
          match D.decode_operand callee_cpn with
            Constant {const = Val {ty = {kind = FnDef { id = { name }; substs }}}} ->
@@ -11194,7 +11564,7 @@ index 4e237a61..99bb18b5 100644
          | _ -> false
        in
        if has_closure_substs then
-@@ -2356,7 +2645,7 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
+@@ -2356,7 +2652,7 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
            |> Util.flatmap @@ function
               | Mir.GenArgType ty -> [ ty.vf_ty ]
               | Mir.GenArgLifetime region ->
@@ -11203,7 +11573,7 @@ index 4e237a61..99bb18b5 100644
               | Mir.GenArgConst ty -> [ ty ]
          in
          let* targs =
-@@ -2364,7 +2653,16 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
+@@ -2364,7 +2660,16 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
            | Nothing -> Ok targs
            | Something ptr_cpn ->
                let ghost_generic_arg_list_cpn = VfMirRd.of_pointer ptr_cpn in
@@ -11221,7 +11591,7 @@ index 4e237a61..99bb18b5 100644
          in
          let args = List.map (fun expr -> Ast.LitPat expr) args in
          let call_expr =
-@@ -2383,11 +2681,29 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
+@@ -2383,11 +2688,29 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
          translate_operand callee_cpn call_loc
        in
        match callee with
@@ -11254,7 +11624,7 @@ index 4e237a61..99bb18b5 100644
            let fn_name = translate_fn_name fn_name substs_cpn in
            let substs_cpn =
              substs_cpn
-@@ -2398,6 +2714,14 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
+@@ -2398,6 +2721,20 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
            let fn_name, substs_cpn =
              Args.body_tr_defs_ctx.fn_specializer fn_name substs_cpn
            in
@@ -11265,11 +11635,17 @@ index 4e237a61..99bb18b5 100644
 +              ( [],
 +                FnCallResult
 +                  (Ast.CallExpr (fn_loc, "#verifast_call_with_unknown_trait_args", [], [], [], Static)) )
++          (* Soundness (G302): the callee is verified only for the lifetimes for which its trait bounds hold. *)
++          else if bounds_unknown then
++            Ok
++              ( [],
++                FnCallResult
++                  (Ast.CallExpr (fn_loc, "#verifast_call_with_unknown_bounds", [], [], [], Static)) )
 +          else
            let* substs =
              ListAux.try_map
                (fun arg -> translate_generic_arg arg call_loc)
-@@ -2457,7 +2781,30 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
+@@ -2457,7 +2794,30 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
                        (`TrFnCallRExpr
                          "Invalid (generic) arg(s) for std::ptr::mut_ptr::<impl \
                           *mut T>::is_null"))
@@ -11301,7 +11677,7 @@ index 4e237a61..99bb18b5 100644
              | "std::ptr::mut_ptr::<impl *mut T>::cast" ->
                  let [ _; Mir.GenArgType gen_arg_ty_info ], [ arg_cpn ] =
                    (substs, args_cpn)
-@@ -2470,6 +2817,23 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
+@@ -2470,6 +2830,23 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
                           ( fn_loc,
                             PtrTypeExpr (fn_loc, gen_arg_ty_info.vf_ty),
                             arg )) )
@@ -11325,7 +11701,7 @@ index 4e237a61..99bb18b5 100644
              (* `p.cast_slice(n)` is defined as `slice_from_raw_parts_mut(p, n)`. *)
              | "std::ptr::const_ptr::<impl *const T>::cast_slice"
              | "std::ptr::mut_ptr::<impl *mut T>::cast_slice" ->
-@@ -2563,6 +2927,36 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
+@@ -2563,6 +2940,36 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
                        (`TrFnCallRExpr
                          (Printf.sprintf "Invalid (generic) arg(s) for %s"
                             fn_name)))
@@ -11362,16 +11738,17 @@ index 4e237a61..99bb18b5 100644
              | "std::ptr::null_mut" ->
                  Ok
                    ( [],
-@@ -2685,7 +3079,7 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
+@@ -2685,7 +3092,8 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
        in
        let* fn_call_tmp_rval_ctx, fn_call_rexpr =
          translate_fn_call_rexpr func_cpn args_cpn loc fn_loc
 -          ghost_generic_arg_list_opt_cpn
 +          ghost_generic_arg_list_opt_cpn (List.map D.decode_generic_arg (real_substs_get_list fn_call_data_cpn)) (trait_args_unknown_get fn_call_data_cpn)
++          (bounds_unknown_get fn_call_data_cpn)
        in
        let unwind_stmts, unwind_targets =
          if TranslatorArgs.ignore_unwind_paths then ([], [])
-@@ -2728,6 +3122,9 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
+@@ -2728,6 +3136,9 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
              in
              let call_stmt =
                match fn_call_rexpr with
@@ -11381,7 +11758,7 @@ index 4e237a61..99bb18b5 100644
                | FnCallResult e -> assignment e
                | FnCallOutcome e ->
                    if TranslatorArgs.ignore_unwind_paths then assignment e
-@@ -2772,16 +3169,19 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
+@@ -2772,16 +3183,19 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
                let (_, ln, col), _ = loc in
                (ln, col)
              in
@@ -11410,7 +11787,7 @@ index 4e237a61..99bb18b5 100644
          | _ ->
              ( (if ListAux.is_empty fn_call_tmp_rval_ctx then call_stmts
                 else
-@@ -2943,19 +3343,56 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
+@@ -2943,19 +3357,66 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
                           Static ));
                  ] )
            in
@@ -11418,17 +11795,27 @@ index 4e237a61..99bb18b5 100644
 +             that impl's `drop`, verified against its (possibly explicit) spec. With unwind paths, keep the generic
 +             drop_in_place. *)
 +          let* drop_stmt =
++            (* Soundness (G302): a Drop impl is verified only for the lifetimes for which the trait bounds of the type hold. *)
++            let* real_targs =
++              match OptionRd.get (real_ty_get drop_data_cpn) with
++              | Nothing -> Ok []
++              | Something ptr_cpn ->
++                  let* ty_info = translate_decoded_ty (D.decode_ty (VfMirRd.of_pointer ptr_cpn)) loc in
++                  Ok [ ty_info.Mir.vf_ty ]
++            in
 +            let generic_drop =
 +              Ast.ExprStmt
 +                (CallExpr
 +                   ( loc,
 +                     "std::ptr::drop_in_place",
-+                     [],
++                     real_targs,
 +                     [],
 +                     [ LitPat (AddressOf (loc, place)) ],
 +                     Static ))
 +            in
-+            if has_local_drop_fn_get drop_data_cpn && TranslatorArgs.ignore_unwind_paths then
++            if bounds_unknown_get drop_data_cpn then
++              Ok (Ast.ExprStmt (CallExpr (loc, "#verifast_call_with_unknown_bounds", [], [], [], Static)))
++            else if has_local_drop_fn_get drop_data_cpn && TranslatorArgs.ignore_unwind_paths then
 +              match (D.decode_ty (local_drop_fn_get drop_data_cpn)).kind with
 +              | FnDef fn_def_ty when List.mem fn_def_ty.id.name !explicit_drop_fn_paths ->
 +                  let fn_name = translate_fn_name fn_def_ty.id.name fn_def_ty.substs in
@@ -11447,7 +11834,7 @@ index 4e237a61..99bb18b5 100644
 +                    substs
 +                    |> Util.flatmap (function
 +                         | Mir.GenArgType ty -> [ ty.vf_ty ]
-+                         | Mir.GenArgLifetime _ -> [ Ast.InferredTypeExpr loc ]
++                         | Mir.GenArgLifetime region -> [ targ_of_region loc region ]
 +                         | Mir.GenArgConst ty -> [ ty ])
 +                  in
 +                  Ok
@@ -11479,7 +11866,7 @@ index 4e237a61..99bb18b5 100644
                Mir.GotoTerminator (loc, target),
                [ target ] )
        | Assert assert_data_cpn ->
-@@ -3024,8 +3461,8 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
+@@ -3024,8 +3485,8 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
        | BitXor -> Ok Ast.BitXor
        | BitAnd -> Ok Ast.BitAnd
        | BitOr -> Ok Ast.BitOr
@@ -11490,7 +11877,7 @@ index 4e237a61..99bb18b5 100644
        | Eq -> Ok Ast.Eq
        | Lt -> Ok Ast.Lt
        | Le -> Ok Ast.Le
-@@ -3033,6 +3470,11 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
+@@ -3033,6 +3494,11 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
        | Ge -> Ok Ast.Ge
        | Gt -> Ok Ast.Gt
        | Offset -> failwith "Todo: BinOp::Offset"
@@ -11502,7 +11889,7 @@ index 4e237a61..99bb18b5 100644
        | Undefined _ -> Error (`TrBinOp "Unknown binary operator")
  
      let translate_un_op (un_op_cpn : UnOpRd.t) =
-@@ -3040,6 +3482,7 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
+@@ -3040,6 +3506,7 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
        match get un_op_cpn with
        | Not -> Ok Ast.Not
        | Neg -> Ok Ast.Sub
@@ -11510,7 +11897,7 @@ index 4e237a61..99bb18b5 100644
        | Undefined _ -> Error (`TrUnOp "Unknown unary operator")
  
      let translate_binary_operation (bin_op_data_cpn : BinaryOpDataRd.t)
-@@ -3088,13 +3531,20 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
+@@ -3088,13 +3555,20 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
            let substs_cpn = gen_args_get_list adt_data_cpn in
            let fields = fields_get_list adt_data_cpn |> List.map D.decode_aggregate_kind_adt_data_field_info in
            Ok Mir.(AggKindAdt { adt_kind; adt_name; variant_name; fields })
@@ -11533,7 +11920,7 @@ index 4e237a61..99bb18b5 100644
      let translate_aggregate (agg_data_cpn : AggregateDataRd.t) (loc : Ast.loc) =
        let open AggregateDataRd in
        let operands_cpn = operands_get_list agg_data_cpn in
-@@ -3107,6 +3557,7 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
+@@ -3107,6 +3581,7 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
        match agg_kind with
        | AggKindArray elem_ty ->
            let init_stmts_builder (lhs_place, lhs_place_is_mutable) =
@@ -11541,7 +11928,7 @@ index 4e237a61..99bb18b5 100644
              List.mapi
                (fun i operand_expr ->
                  let open Ast in
-@@ -3115,7 +3566,7 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
+@@ -3115,7 +3590,7 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
                       ( loc,
                         ReadArray
                           ( loc,
@@ -11550,7 +11937,7 @@ index 4e237a61..99bb18b5 100644
                             IntLit
                               ( loc,
                                 Big_int.big_int_of_int i,
-@@ -3149,9 +3600,20 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
+@@ -3149,9 +3624,20 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
              tmp_rvalue_binders @ field_init_stmts
            in
            Ok (`TrRvalueAggregate init_stmts_builder)
@@ -11573,7 +11960,7 @@ index 4e237a61..99bb18b5 100644
            in
            Ok (`TrRvalueAggregate init_stmts_builder)
        | AggKindAdt { adt_kind; adt_name; variant_name; fields } -> (
-@@ -3226,8 +3688,44 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
+@@ -3226,8 +3712,44 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
            let* operand = translate_operand operand_cpn loc in
            tr_operand operand
        | Repeat repeat_data_cpn ->
@@ -11620,7 +12007,7 @@ index 4e237a61..99bb18b5 100644
        | Ref ref_data_cpn ->
            let open RefData in
            let region_cpn = region_get ref_data_cpn in
-@@ -3235,13 +3733,22 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
+@@ -3235,6 +3757,11 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
            let bor_kind = BorrowKind.get bor_kind_cpn in
            let place_cpn = place_get ref_data_cpn in
            let place_does_not_need_drop = place_does_not_need_drop_get ref_data_cpn in
@@ -11631,56 +12018,7 @@ index 4e237a61..99bb18b5 100644
 +              None;
            let* place_expr, place_is_mutable = translate_place place_cpn loc in
            let (path, line, _), _ = Ast.lexed_loc loc in
-+          (* A shared borrow of a place that is never mutated and needs no drop is not tracked: the reference is the
-+             place's own address. It still gets a (dummy) fraction of ref_initialized, so that reborrows of it
-+             (`&*r`, e.g. through `ManuallyDrop::deref`) verify. *)
-+          let immutable_no_drop_place =
-+            bor_kind <> Mut && not place_is_mutable && place_does_not_need_drop
-+          in
            let ignore_ref_creation =
-             bor_kind = Mut
-             ||
--            not place_is_mutable && place_does_not_need_drop
--            ||
-             (* ignore &mut E for now *)
-             if TranslatorArgs.ignore_ref_creation then true
-             else
-@@ -3267,12 +3774,32 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
-                   true
-               | [] -> false
-           in
-+          let place_ty =
-+            decode_ty (D.decode_ty (place_ty_get ref_data_cpn))
-+          in
-           if ignore_ref_creation then
-             Ok (`TrRvalueExpr (Ast.AddressOf (loc, place_expr)))
-+          else if immutable_no_drop_place then
-+            match place_ty with
-+            | `Str | `Slice _ -> Ok (`TrRvalueExpr (Ast.AddressOf (loc, place_expr)))
-+            | _ ->
-+              let expr =
-+                Ast.CallExpr
-+                  ( loc,
-+                    "create_ref_immutable_no_drop",
-+                    [],
-+                    [],
-+                    [ LitPat (AddressOf (loc, place_expr)) ],
-+                    Static )
-+              in
-+              let expr =
-+                if TranslatorArgs.ignore_unwind_paths then expr
-+                else
-+                  Ast.CallExpr
-+                    (loc, "fn_outcome_result", [], [], [ LitPat expr ], Static)
-+              in
-+              Ok (`TrRvalueExpr expr)
-           else
--            let place_ty =
--              decode_ty (D.decode_ty (place_ty_get ref_data_cpn))
--            in
-             let is_implicit = is_implicit_get ref_data_cpn in
-             let place_kind =
-               VfMirRd.PlaceKind.get (VfMirRd.Place.kind_get place_cpn)
 @@ -3292,6 +3819,10 @@ module Make (Args : VF_MIR_TRANSLATOR_ARGS) = struct
                | `Slice _, Mut, _, _ -> "create_slice_ref_mut"
                | `Slice _, Shared, SharedRef, _ -> "reborrow_slice_ref"
@@ -13037,21 +13375,21 @@ index 4e237a61..99bb18b5 100644
 +             F<UnsafeCell<T>> is not. The same goes for is_Send, for example if F<T> is &T. So if an UnsafeCell may occur in the type of a field, there is
 +             no lemma that defines is_Send or is_Sync for the struct, unless the field is itself an UnsafeCell: UnsafeCell<T> is never Sync, and it is
 +             Send if T is. *)
-+          let field_tys =
-+            decoded_variants
-+            |> Util.flatmap @@ fun ({fields}: D.variant_def) ->
-+               fields |> List.map @@ fun ({ty}: D.variant_def_field_def) -> ty
-+          in
++          let fields = decoded_variants |> Util.flatmap @@ fun ({fields}: D.variant_def) -> fields in
++          let field_tys = fields |> List.map @@ fun ({ty}: D.variant_def_field_def) -> ty in
++          (* A field type with an associated type that stands for a type with an UnsafeCell, or that is not known *)
++          let alias_may_have_cell = fields |> List.exists @@ fun (fd : D.variant_def_field_def) -> fd.alias_may_have_unsafe_cell in
 +          let cell_content (ty : D.ty) =
 +            match ty.kind with
 +            | Adt { id; substs = [ { kind = Type ty } ] } when translate_adt_def_id id = "std::cell::UnsafeCell" -> Some ty
 +            | _ -> None
 +          in
 +          let can_define_send =
++            not alias_may_have_cell &&
 +            field_tys |> List.for_all (fun ty -> not (ty_may_have_unsafe_cell (Option.value (cell_content ty) ~default:ty)))
 +          in
 +          let has_cell_field = List.exists (fun ty -> cell_content ty <> None) field_tys in
-+          let can_define_sync = has_cell_field || not (List.exists ty_may_have_unsafe_cell field_tys) in
++          let can_define_sync = has_cell_field || not (alias_may_have_cell || List.exists ty_may_have_unsafe_cell field_tys) in
            let send_def_lemmas =
 -            if send_impls <> [] then [] else
 +            if send_impls <> [] || not can_define_send then [] else
@@ -13339,12 +13677,12 @@ index 4e237a61..99bb18b5 100644
 +                      match List.find_opt (fun ({ name } : D.trait_impl_item) -> name = item) impl_items with
 +                      | Some { def_id } -> TrName.translate_def_path def_id
 +                      | None -> Printf.sprintf "<%s as %s>::%s" self_ty of_trait item
-                     in
++                    in
 +                    let trait_fn_has_contract =
 +                      traits_and_body_decls |> List.exists (function
 +                        | Ast.Func (_, _, _, _, name, _, _, _, Some _, _, _, _, _) -> name = trait_fn_name
 +                        | _ -> false)
-+                    in
+                     in
 +                    let is_skipped = List.mem impl_fn_name skipped_names in
 +                    (* Calls are rerouted to an impl fn only if the self type is a struct (compute_trait_impl_fn_specialisations),
 +                       so no prototype is needed for another impl fn that is skipped. *)
@@ -13602,7 +13940,7 @@ index 4e237a61..99bb18b5 100644
 +        | [] -> Ok ()
 +        | span_cpn :: _ ->
 +            let* loc = translate_span_data span_cpn in
-+            Ast.static_error loc "This gives an item a path that starts with std:: or core::, though it is not from the standard library. VeriFast would take it for the standard library's." None
++            Ast.static_error loc "VeriFast knows the items of the standard library by their paths, which start with std:: or core::. This gives such a path to another item, or another path to the standard library's items." None
 +      in
 +      (* Soundness: the preprocessor's helpers are not verified, and calls of them are known by their names. *)
 +      let* () =
@@ -14775,7 +15113,7 @@ index 2b64679e..f1ee042c 100644
            end
          )
 diff --git a/src/verifast1.ml b/src/verifast1.ml
-index e0bff63d..f79ad3b0 100644
+index e0bff63d..9eb193cd 100644
 --- a/src/verifast1.ml
 +++ b/src/verifast1.ml
 @@ -80,6 +80,7 @@ module VerifyProgram1(VerifyProgramArgs: VERIFY_PROGRAM_ARGS) = struct
@@ -15554,7 +15892,7 @@ index e0bff63d..f79ad3b0 100644
        let tp = instantiate_type tpenv tp in
        (WFunCall (l, "#inductive_projection", [t], [w; i1; i2], Static), tp, None)
 -    | CallExpr (l, "#verifast_call_with_closure_genargs", _, _, _, Static) ->
-+    | CallExpr (l, ("#verifast_call_with_closure_genargs" | "#verifast_call_with_unknown_trait_args" as g), _, _, _, Static) ->
++    | CallExpr (l, ("#verifast_call_with_closure_genargs" | "#verifast_call_with_unknown_trait_args" | "#verifast_call_with_unknown_bounds" as g), _, _, _, Static) ->
        let rt = InferredType (object end, ref Unconstrained) in
 -      (WFunCall (l, "#verifast_call_with_closure_genargs", [], [], Static), rt, None)
 +      (WFunCall (l, g, [], [], Static), rt, None)
@@ -16068,7 +16406,7 @@ index e0bff63d..f79ad3b0 100644
            | _ ->
            match read_field with
 diff --git a/src/verify_expr.ml b/src/verify_expr.ml
-index b26182a0..5055c61a 100644
+index b26182a0..7b3f98d0 100644
 --- a/src/verify_expr.ml
 +++ b/src/verify_expr.ml
 @@ -191,7 +191,11 @@ module VerifyExpr(VerifyProgramArgs: VERIFY_PROGRAM_ARGS) = struct
@@ -16557,12 +16895,14 @@ index b26182a0..5055c61a 100644
        let resultType = PtrType t in
        let result = get_unique_var_symb_non_ghost (match xo with None -> (match t with StructType (tn, _) -> tn | _ -> "address") | Some x -> x) resultType in
        let cont h = cont h env result in
-@@ -2878,6 +3173,30 @@ module VerifyExpr(VerifyProgramArgs: VERIFY_PROGRAM_ARGS) = struct
+@@ -2878,6 +3173,32 @@ module VerifyExpr(VerifyProgramArgs: VERIFY_PROGRAM_ARGS) = struct
        end
      | WFunCall (l, "#verifast_call_with_closure_genargs", [], [], Static) ->
        assert_false h env l "Function calls that pass closures are not yet supported" None
 +    | WFunCall (l, "#verifast_call_with_unknown_trait_args", [], [], Static) ->
 +      assert_false h env l "This call of a trait fn is not supported: VeriFast cannot determine the lifetimes in the generic arguments of the trait, and the contract of the trait fn is known to hold only for the real ones" None
++    | WFunCall (l, "#verifast_call_with_unknown_bounds", [], [], Static) ->
++      assert_false h env l "This call or drop is not supported: VeriFast cannot determine the lifetimes for which the trait bounds of the callee, or of the types in its generic arguments, hold, and the callee is verified only for those" None
 +    | WFunCall (l, "#inductive_discriminant_at", [InductiveType (i, targs) as t], w_addr::w::discrExprs, Static) ->
 +      (* PROTOTYPE (enum variant places): if the enum's fields are split off (an enum_variant chunk for its
 +         address is present), read the variant from that chunk, which owns the tag; otherwise read the value. *)
@@ -16588,7 +16928,7 @@ index b26182a0..5055c61a 100644
      | WFunCall (l, "#inductive_discriminant", [InductiveType (i, targs)], w::discrExprs, Static) ->
        eval_h h env w $. fun h env v ->
        let (_, inductive_tparams, ctormap, _, _, _, _, _, _) = List.assoc i inductivemap in
-@@ -3202,8 +3521,11 @@ module VerifyExpr(VerifyProgramArgs: VERIFY_PROGRAM_ARGS) = struct
+@@ -3202,8 +3523,11 @@ module VerifyExpr(VerifyProgramArgs: VERIFY_PROGRAM_ARGS) = struct
        eval_h h env e $. fun h env t ->
        let tpenv = List.combine tparams targs in
        let frange = instantiate_type tpenv frange in
@@ -16602,7 +16942,7 @@ index b26182a0..5055c61a 100644
          cont h env (field_address l env t fparent targs fname)
        | _ ->
        let (_, (_, _, _, _, f_symb, _, _)), _ = List.assoc (fparent, fname) field_pred_map in
-@@ -3295,6 +3617,7 @@ module VerifyExpr(VerifyProgramArgs: VERIFY_PROGRAM_ARGS) = struct
+@@ -3295,6 +3619,7 @@ module VerifyExpr(VerifyProgramArgs: VERIFY_PROGRAM_ARGS) = struct
          match (lhs, rhs) with
            (WVar (_, _, _), (WFunCall (_, _, _, _, _)|WFunPtrCall (_, _, _, _))) -> false (* Is this OK when the variable is a global? *)
          | (WVar (_, _, LocalVar), _) -> false
