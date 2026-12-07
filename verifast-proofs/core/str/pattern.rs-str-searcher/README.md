@@ -18,6 +18,7 @@ Expected: 0 errors, 2207 statements verified, no refinement errors. `.github/wor
 the same two scripts. In a clean Ubuntu 24.04 container with 4 cores and 16 GB, the build took 3.5 minutes (downloads
 included) and the checks took 4 minutes. The whole needs 4.6 GB of disk. The checks use less than 400 MB of memory; the
 whole run, file cache included, stayed under 6 GB. Both scripts were also run on an arm64 Mac.
+On a Mac, `gcc` must be Apple's: the build fails if a GNU `gcc` comes first on the PATH.
 
 The proof is for aarch64 with a 64-bit `usize` and `-C target-feature=-neon`.
 
