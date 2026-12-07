@@ -114,7 +114,9 @@ nothing else differs from `library/`.
 ## Flags
 
 - `-skip_specless_fns`: functions without a contract are not verified. VeriFast lists the skipped methods of
-  unsafe traits, and `verify.sh` fails if `StrSearcher` is among them.
+  unsafe traits, and `verify.sh` fails if `StrSearcher` is among them. It does not notice when a function that no
+  verified code calls, such as `StrSearcher::new` or the default `next_reject`, loses its contract. The number of
+  verified statements is then lower than 2207, so compare that number after a change.
 - `-ignore_unwind_paths`: paths after a panic are not checked. VeriFast's help says this is sound only when
   compiling with `-C panic=abort`. The LinkedList and RawVec proofs use it too.
 - `-allow_assume`: allows A3.
@@ -138,8 +140,8 @@ offered the changes to them in verifast/verifast#1073. **Whoever accepts this pr
 
 - **An `unsafe` trait may promise more than its types say.** This is the change that matters most for the challenge:
   the contracts of `Searcher::next` and the other methods promise char boundaries, as the trait's documentation does.
-- **Why the patch is this large.** The proof also passes with a patch of about 3500 added lines (we did not try to make it
-  smaller still), but that one leaves known soundness bugs open. The rest of the lines are mostly soundness repairs,
+- **Why the patch is this large.** The proof also passes with a patch of about 3500 added lines (we did not try to make
+  it smaller still), but that one leaves known soundness bugs open. The rest of the lines are mostly soundness repairs,
   and support for other proofs. We chose the version that has had the most testing over the shortest one.
 - **What is checked.** `build-verifast.sh` fetches the commit of release 26.10 from VeriFast's own repository, applies
   the patch, and stops unless the result has the expected Git tree hash. The other downloads (the Rust toolchain,
