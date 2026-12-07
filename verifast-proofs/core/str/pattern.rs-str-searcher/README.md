@@ -148,7 +148,8 @@ offered the changes to them in verifast/verifast#1073. **Whoever accepts this pr
   VeriFast's package of OCaml and Z3, and one code generator) are pinned by SHA-256 or by Git commit.
 - **Where it comes from.** The patched `src` and `bin` are those of commit
   `e8b13d3c9813c26e217fbfe4728d6f68b1554db2` of https://github.com/tonygair/verifast, which has the history and the
-  tests. Nothing is downloaded from there.
+  tests. Nothing is downloaded from there. The proof also passes, with the same 2207 statements, on the later commit
+  `be022e11c00766cc1ef28ca0058545ddf7e0d02f` there, which repairs more soundness bugs.
 
 The idea of building a patched VeriFast inside a solution comes from model-checking/verify-rust-std#828. Once a release
 has these changes, the proof can be called from `check-verifast-proofs.sh`, and the patch, the build script and the
