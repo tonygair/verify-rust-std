@@ -115,9 +115,8 @@ nothing else differs from `library/`.
 ## Flags
 
 - `-skip_specless_fns`: functions without a contract are not verified. VeriFast lists the skipped methods of
-  unsafe traits, and `verify.sh` fails if `StrSearcher` is among them. It does not notice when a function that no
-  verified code calls, such as `StrSearcher::new` or the default `next_reject`, loses its contract. The number of
-  verified statements is then lower than 2207, so compare that number after a change.
+  unsafe traits, and `verify.sh` fails if `StrSearcher` is among them. It also fails unless exactly 2207 statements are
+  verified, because other functions that lose their contract are skipped without a message.
 - `-ignore_unwind_paths`: paths after a panic are not checked. VeriFast's help says this is sound only when
   compiling with `-C panic=abort`. The LinkedList and RawVec proofs use it too.
 - `-allow_assume`: allows A3.
