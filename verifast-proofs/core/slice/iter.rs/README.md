@@ -78,7 +78,8 @@ bash build-verifast.sh ~/vf-ch18 && PATH=~/vf-ch18/bin:$PATH VFTARGET=aarch64-un
 `.github/workflows/verifast-challenge-18.yml` runs the same two scripts. The options for VeriFast: `-skip_specless_fns`, `-ignore_unwind_paths`,
 `-allow_dead_code`, `-track_ref_mut`, and the four `-extern_spec` files.
 
-We also planted faults and wrote client programs; VeriFast refused and accepted them as expected on this VeriFast. They are not included here.
+We also planted faults and wrote client programs; VeriFast refused and accepted them as expected. Those for the other 65 functions ran on an
+earlier build (`204888d5`); the 9 faults planted in the four `ArrayWindows` functions were refused on this one. They are not included here.
 
 ## The changed VeriFast
 Release 26.10 cannot check these files. The patch adds what is missing, and repairs soundness bugs that we found on the way. It has not been
@@ -95,7 +96,7 @@ reviewed by VeriFast's maintainers; we offered the changes to them in verifast/v
 - **What is checked.** `build-verifast.sh` fetches the commit of release 26.10 from VeriFast's own repository, applies the patch, and stops unless
   the result has the expected Git tree hash. The other downloads are pinned by SHA-256 or by Git commit.
 - **Where it comes from.** The patched `src` and `bin` are those of commit `55a631cee7dddba94cfb443e170fd1c64b0a0b19` of
-  https://github.com/tonygair/verifast (branch `local/ch18-g258`), which has the history and the tests.
+  https://github.com/tonygair/verifast (branch `integration/combined-2026-12-11`), which has the history and the tests.
 
 The idea of building a patched VeriFast inside a solution comes from model-checking/verify-rust-std#828. Once a release has these changes, the proof
 can be called from `check-verifast-proofs.sh`, and the patch, the build script and the workflow can go.
