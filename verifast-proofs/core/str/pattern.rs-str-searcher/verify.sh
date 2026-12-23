@@ -86,7 +86,8 @@ if grep -n '^[^#]*allow[_]assume' verify.sh ../pattern.rs-str-searcher-negative/
 fi
 # Second, every line of the proof's input that contains "assume", in any case or spacing, is listed in assume-lines.txt
 # (file, count, text). Only comments and the kani harnesses, which VeriFast does not compile, may be there.
-assume_lines() { grep -r -i 'assume' verified client upcast_rule.rsspec | LC_ALL=C sort | uniq -c; }
+# (uniq -c pads the count differently on GNU and BSD, so the padding is removed.)
+assume_lines() { grep -r -i 'assume' verified client upcast_rule.rsspec | LC_ALL=C sort | uniq -c | sed 's/^ *//'; }
 if ! assume_lines | diff assume-lines.txt -; then
   echo "::error::A line that mentions assume was added or changed. See assume-lines.txt."
   false
