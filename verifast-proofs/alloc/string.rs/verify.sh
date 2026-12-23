@@ -75,12 +75,29 @@ done
 # The retain permit is made in one place only, in String::retain.
 # Every whole-word token `assume` or `assume_correct` is counted, whatever follows it (a space, a line break, a comment), so
 # that no other spelling of an assumption goes unnoticed. In string.rs one `assume` is in a comment.
+# For `assume` a count alone is not enough: a comment that mentions assume could give way to an assume statement and the
+# count would stay the same. So each line with an `assume` token is listed, with the number of tokens on it, and the list
+# has to be exactly the one in $TMP/expected-assume. (A file, not a here-document in $(...): bash 3.2 misreads the ' in it.)
 tokens() { grep -ow "$1" "$2" | wc -l | tr -d ' '; }
+assume_lines() {
+  (cd "$1" && find . -name '*.rs' | LC_ALL=C sort | while IFS= read -r F; do
+    awk -v f="${F#./}" '{ t = " " $0 " "; n = 0
+      while (match(t, /[^_[:alnum:]]assume[^_[:alnum:]]/)) { n++; t = substr(t, RSTART + 7) }
+      if (n) { l = $0; sub(/^[[:space:]]+/, "", l); print f ": " n ": " l } }' "$F"
+  done)
+}
+cat > "$TMP/expected-assume" <<'EOF'
+string.rs: 1: // Body `{ assume(false); }` is VeriFast's form for a trusted lemma in a .rs file.
+string.rs: 1: { assume(false); }
+string.rs: 1: { assume(false); }
+string.rs: 1: //@ safety_proof { assume(false); }
+string.rs: 1: //@ safety_proof { assume(false); }
+EOF
 check_assumptions() {
   [ "$(tokens assume_correct "$1/string.rs")" = 4 ] || return 1   # 3 uses and 1 comment
   [ "$(grep -c '^ *//@ assume_correct$' "$1/string.rs")" = 3 ] || return 1
-  [ "$(tokens assume "$1/string.rs")" = 5 ] || return 1           # 4 uses and 1 comment
-  [ "$(tokens assume "$1/lib.rs")" = 0 ] && [ "$(tokens assume_correct "$1/lib.rs")" = 0 ] || return 1
+  assume_lines "$1" | diff "$TMP/expected-assume" - || return 1   # 4 uses and 1 comment, all in string.rs
+  [ "$(tokens assume_correct "$1/lib.rs")" = 0 ] || return 1
   [ "$(grep -c 'String_retain_permit_create(' "$1/string.rs")" = 2 ] || return 1
 }
 check_assumptions verified || stop "The assumptions in verified/ are not those that README.md lists (see the counts above)."
@@ -91,5 +108,17 @@ awk '!s && index($0, "pub fn insert(&mut self, idx: usize, ch: char)") { s = 1 }
   s && !d && $0 == "        //@ close <String>.own(t, *self);" { print "        //@ assume (false);"; d = 1; next } { print }
   END { if (!d) exit 1 }' verified/string.rs > "$TMP/selftest/string.rs" || stop "Self-test: the line to replace in insert was not found."
 if check_assumptions "$TMP/selftest"; then stop "Self-test: an \`assume (false)\` in insert was not noticed."; fi
-echo "ok: three assumed functions, four assumed lemma or safety-proof bodies, one place that makes the retain permit (self-test ok)"
+# The same with a tab before the `(`.
+awk '!s && index($0, "pub fn insert(&mut self, idx: usize, ch: char)") { s = 1 }
+  s && !d && $0 == "        //@ close <String>.own(t, *self);" { print "        //@ assume\t(false);"; d = 1; next } { print }
+  END { if (!d) exit 1 }' verified/string.rs > "$TMP/selftest/string.rs" || stop "Self-test: the line to replace in insert was not found."
+if check_assumptions "$TMP/selftest"; then stop "Self-test: an \`assume<TAB>(false)\` in insert was not noticed."; fi
+# And with the comment that mentions assume changed, so that the number of tokens stays 5.
+awk '!s && index($0, "pub fn insert(&mut self, idx: usize, ch: char)") { s = 1 }
+  index($0, "// Body `{ assume(false); }` is") { sub(/assume\(false\);/, "an unproved body") }
+  s && !d && $0 == "        //@ close <String>.own(t, *self);" { print "        //@ assume(false);"; d = 1; next } { print }
+  END { if (!d) exit 1 }' verified/string.rs > "$TMP/selftest/string.rs" || stop "Self-test: the line to replace in insert was not found."
+[ "$(tokens assume "$TMP/selftest/string.rs")" = 5 ] || stop "Self-test: the swap did not keep the number of assume tokens."
+if check_assumptions "$TMP/selftest"; then stop "Self-test: an assume in insert, with the comment changed, was not noticed."; fi
+echo "ok: three assumed functions, four assumed lemma or safety-proof bodies, one place that makes the retain permit (self-tests ok)"
 echo "ALL CHECKS PASSED"
