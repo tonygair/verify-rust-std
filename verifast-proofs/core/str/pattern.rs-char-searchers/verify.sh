@@ -39,7 +39,8 @@ fi
 # Every line of the three copies that contains "assume", in any case or spacing, is listed in assume-lines.txt (file,
 # count, text): A3's `{ assume(false); }`, the one `assume_correct`, comments, and the Kani harnesses, which VeriFast
 # does not compile. An assume with other spacing, across lines, or beside other code changes the list.
-assume_lines() { grep -r -i 'assume' verified verified-unwind verified-calm | LC_ALL=C sort | uniq -c; }
+# (uniq -c pads the count differently on GNU and BSD, so the padding is removed.)
+assume_lines() { grep -r -i 'assume' verified verified-unwind verified-calm | LC_ALL=C sort | uniq -c | sed 's/^ *//'; }
 if ! assume_lines | diff assume-lines.txt -; then
   echo "::error::A line that mentions assume was added or changed. See assume-lines.txt."
   false
