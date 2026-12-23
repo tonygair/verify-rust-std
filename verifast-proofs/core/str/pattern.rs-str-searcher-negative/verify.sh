@@ -23,7 +23,7 @@ field() { sed -n "s/^$1: //p" "$2" | head -n 1; }
 
 # The options of ../pattern.rs-str-searcher/verify.sh (paths after a panic included), on one declaration at a time (-focus).
 vf() { # PROOF-DIR FOCUS OUT
-  ( cd "$1" && verifast -rustc_args "$RUSTC_ARGS" -skip_specless_fns -allow_assume -allow_dead_code \
+  ( cd "$1" && verifast -rustc_args "$RUSTC_ARGS" -skip_specless_fns -allow_dead_code \
       -extern_spec upcast_rule=upcast_rule.rsspec -focus "verified/$2" verified/lib.rs ) > "$3" 2>&1
 }
 rc() { # PROOF-DIR OUT: the refinement check of ../pattern.rs-str-searcher/verify.sh

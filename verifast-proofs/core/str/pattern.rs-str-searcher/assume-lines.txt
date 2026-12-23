@@ -1,0 +1,5 @@
+   1 verified/str/pattern.rs:            // position + needle_last can not overflow if we assume slices
+   1 verified/str/pattern.rs:        kani::assume(ptr_x.is_aligned());
+   1 verified/str/pattern.rs:        kani::assume(ptr_y.is_aligned());
+   1 verified/str/pattern.rs:        kani::assume(xs.len() == ys.len());
+   1 verified/str/pattern.rs:// says what is proved and what is assumed. Trusted steps in this file:

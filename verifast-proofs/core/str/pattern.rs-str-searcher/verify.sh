@@ -46,7 +46,7 @@ cp -R verified upcast_rule.rsspec "$WORK"
 cp client/after_panic.rs "$WORK/verified/after_panic.rs"
 echo 'mod after_panic;' >> "$WORK/verified/lib.rs"
 cd "$WORK"
-verifast -rustc_args "$RUSTC_ARGS" -skip_specless_fns -allow_assume -allow_dead_code -extern_spec upcast_rule=upcast_rule.rsspec verified/lib.rs > "$OUT" 2>&1 || { cat "$OUT"; false; }
+verifast -rustc_args "$RUSTC_ARGS" -skip_specless_fns -allow_dead_code -extern_spec upcast_rule=upcast_rule.rsspec verified/lib.rs > "$OUT" 2>&1 || { cat "$OUT"; false; }
 grep "0 errors found ($STATEMENTS statements verified)" "$OUT" || { grep 'errors found' "$OUT"; false; }
 # -skip_specless_fns lists the trait methods it skipped. None of them may belong to StrSearcher.
 if grep -E 'skipped|UNCHECKED' "$OUT" | grep 'StrSearcher'; then
@@ -79,6 +79,16 @@ fi
 
 # No assume is left (A3 is now the rule in upcast_rule.rsspec, which must hold exactly one lemma), and no function has an
 # assumed body (T1, byteset_create's, is now proved).
-[ "$(cat verified/lib.rs verified/str/*.rs client/*.rs | grep -v 'kani::assume' | grep -c 'assume(')" = 0 ]
+# First, VeriFast refuses every `assume` statement: -allow_assume is not passed, here or in the negative suite.
+if grep -n '^[^#]*allow[_]assume' verify.sh ../pattern.rs-str-searcher-negative/verify.sh; then
+  echo "::error::VeriFast must not be given the option that enables assume statements."
+  false
+fi
+# Second, every line of the proof's input that contains "assume", in any case or spacing, is listed in assume-lines.txt
+# (file, count, text). Only comments and the kani harnesses, which VeriFast does not compile, may be there.
+assume_lines() { grep -r -i 'assume' verified client upcast_rule.rsspec | LC_ALL=C sort | uniq -c; }
+if ! assume_lines | diff assume-lines.txt -; then
+  echo "::error::A line that mentions assume was added or changed. See assume-lines.txt."
+  false
+fi
 [ "$(grep -c '^lem ' upcast_rule.rsspec)" = 1 ]
-[ "$(cat verified/lib.rs verified/str/*.rs client/*.rs | grep -c 'assume_correct')" = 0 ]

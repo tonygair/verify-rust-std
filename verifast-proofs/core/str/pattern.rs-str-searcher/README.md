@@ -151,11 +151,12 @@ Besides VeriFast and the refinement checker, it fails if:
 - paths after a panic are skipped, or anything that a function says about panics differs from `panic-contracts.txt`;
 - the number of verified statements differs (a function that loses its contract is skipped without a message), or a method of
   `StrSearcher` is skipped;
-- there is an `assume(`, an `assume_correct`, or a second rule in `upcast_rule.rsspec`;
+- VeriFast is run with `-allow_assume`, a line that mentions "assume" (any case or spacing) differs from
+  `assume-lines.txt` (only comments and the Kani harnesses, which VeriFast does not compile), or there is a second rule
+  in `upcast_rule.rsspec`;
 - `verified/` differs from `original/`, or `original/` from `library/`, in more than is listed here.
 
-VeriFast's flags: `-skip_specless_fns` (functions without a contract are not verified), `-allow_assume` (was for T1; kept, no proof step needs it now),
-`-extern_spec` (loads A3), `-allow_dead_code` (VeriFast does not report code that it finds to be unreachable).
+VeriFast's flags: `-skip_specless_fns` (functions without a contract are not verified), `-extern_spec` (loads A3), `-allow_dead_code` (VeriFast does not report code that it finds to be unreachable).
 
 ## The changed VeriFast
 
