@@ -72,5 +72,32 @@ diff original/sync/atomic_load_volatile.md $LIB/atomic_load_volatile.md
 diff original/sync/atomic_store_volatile.md $LIB/atomic_store_volatile.md
 
 # The only assume statements are the bodies of the 4 trusted lemmas T7a-T7d (README.md).
-[ "$(cat verified/sync/atomic.rs client/after_panic.rs client/and_or_xor.rs client/wide.rs client/wide_bad.rs | grep -c 'assume')" = 4 ]
-[ "$(grep -c '{ assume(false); } // TRUST T7[abcd]$' verified/sync/atomic.rs)" = 4 ]
+# VeriFast runs with -allow_assume, which lets every ghost `assume(e);` through, so this check carries weight. It looks for
+# every whole-word token `assume` in every file of verified/ (lib.rs too) and client/, wherever it is (code, ghost code or
+# a comment) and whatever follows it (spaces, a tab, a line break, a comment). Each line with one is listed, with the
+# number of tokens on it, and the list has to be exactly EXPECTED_ASSUME: one token on each of the four T7 lines. So a
+# second assume on a T7 line is refused too.
+assume_lines() {
+  (cd "$1" && find . -name '*.rs' | LC_ALL=C sort | while IFS= read -r F; do
+    awk -v f="${F#./}" '{ t = " " $0 " "; n = 0
+      while (match(t, /[^_[:alnum:]]assume[^_[:alnum:]]/)) { n++; t = substr(t, RSTART + 7) }
+      if (n) { l = $0; sub(/^[[:space:]]+/, "", l); print f ": " n ": " l } }' "$F"
+  done)
+}
+EXPECTED_ASSUME=$(cat <<'EOF'
+sync/atomic.rs: 1: { assume(false); } // TRUST T7a
+sync/atomic.rs: 1: { assume(false); } // TRUST T7b
+sync/atomic.rs: 1: { assume(false); } // TRUST T7c
+sync/atomic.rs: 1: { assume(false); } // TRUST T7d
+EOF
+)
+[ "$(assume_lines verified)" = "$EXPECTED_ASSUME" ] || { assume_lines verified; echo "::error::The assume tokens in verified/ are not the four T7 lines (see above)."; false; }
+[ "$(assume_lines client)" = "" ] || { assume_lines client; echo "::error::An assume token in client/ (see above)."; false; }
+[ "$(grep -c '^{ assume(false); } // TRUST T7[abcd]$' verified/sync/atomic.rs)" = 4 ]
+# Self-test: an assume statement with a tab before its `(` has to be noticed.
+cp -R verified "$WORK/assume-selftest"
+awk '!d && /^ *\/\/@ let / { print "            //@ assume\t(false);"; d = 1 } { print } END { if (!d) exit 1 }' \
+  verified/sync/atomic.rs > "$WORK/assume-selftest/sync/atomic.rs"
+[ "$(assume_lines "$WORK/assume-selftest")" != "$EXPECTED_ASSUME" ]
+echo "ok: the only assume tokens are the four T7 lines (self-test with a tab ok)"
+echo "ALL CHECKS PASSED"
