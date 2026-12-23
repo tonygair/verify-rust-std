@@ -193,7 +193,8 @@ Each declaration of `verified/` has a VeriFast run of its own (`verify-panics.sh
 - anything that a function promises after a panic differs from `panic-contracts.txt`;
 - the number of verified statements differs (a function that loses its contract is skipped without a message), or a method of one of
   the six searchers is skipped, other than the hand-written `Debug::fmt` of `CharPredicateSearcher`;
-- there is an `assume(` or an `assume_correct` besides A3 and T1;
+- a line of `verified/`, `verified-unwind/` or `verified-calm/` that mentions "assume" (any case or spacing) differs from
+  `assume-lines.txt`, which holds A3, T1, comments and the Kani harnesses that VeriFast does not compile;
 - `verified/` differs from `original/`, `original/` from `library/`, or a copy from `verified/`, in more than is listed here.
 
 VeriFast's other flags: `-skip_specless_fns` (functions without a contract are not verified), `-allow_assume` (for A3 and T1),

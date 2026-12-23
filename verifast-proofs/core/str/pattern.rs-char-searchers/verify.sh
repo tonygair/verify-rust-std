@@ -36,10 +36,14 @@ if ! sed -e 's/iter\.as_str()\.len()/iter.iter.len()/' -e 's/ s\.as_str()\.len()
 fi
 
 # One assumed lemma and one function with an assumed body, both outside Challenge 20 (README.md, "Taken on trust").
-for d in verified verified-unwind verified-calm; do
-  [ "$(cat $d/*.rs $d/str/*.rs | grep -v 'kani::assume' | grep -c 'assume(')" = 1 ]
-  [ "$(cat $d/*.rs $d/str/*.rs | grep -c 'assume_correct')" = 1 ]
-done
+# Every line of the three copies that contains "assume", in any case or spacing, is listed in assume-lines.txt (file,
+# count, text): A3's `{ assume(false); }`, the one `assume_correct`, comments, and the Kani harnesses, which VeriFast
+# does not compile. An assume with other spacing, across lines, or beside other code changes the list.
+assume_lines() { grep -r -i 'assume' verified verified-unwind verified-calm | LC_ALL=C sort | uniq -c; }
+if ! assume_lines | diff assume-lines.txt -; then
+  echo "::error::A line that mentions assume was added or changed. See assume-lines.txt."
+  false
+fi
 
 # The refinement checker ignores unwinding, so it does not see a change in what is dropped, or when, if a call panics. So
 # also compare the code as text, without the comments: only the lines in the two .expected-diff files may differ

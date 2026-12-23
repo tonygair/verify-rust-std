@@ -1,0 +1,35 @@
+   1 verified-calm/str/pattern.rs:            // position + needle_last can not overflow if we assume slices
+   1 verified-calm/str/pattern.rs:        kani::assume(ptr_x.is_aligned());
+   1 verified-calm/str/pattern.rs:        kani::assume(ptr_y.is_aligned());
+   1 verified-calm/str/pattern.rs:        kani::assume(xs.len() == ys.len());
+   1 verified-calm/str/pattern.rs:    // ASSUMED (README.md): the body, which passes a closure to `fold`, is not verified.
+   1 verified-calm/str/pattern.rs:    // Also assumed, with the body: if the body panicked, the bytes would be back too. (It does not panic, but this does not say so.)
+   1 verified-calm/str/pattern.rs:    //@ assume_correct
+   1 verified-calm/str/pattern.rs:// ASSUMED (README.md, A3): the upcast of a lifetime-free, parameter-free enum to itself is the
+   1 verified-calm/str/pattern.rs:// Challenge 20: MultiCharEqSearcher's variance obligation. CharIndices_upcast (assumed, in VeriFast's std specs) says the upcast keeps
+   1 verified-calm/str/pattern.rs:// directory. README.md says what is proved and what is assumed. Trusted steps in this file:
+   1 verified-calm/str/pattern.rs:// for a Unicode scalar value, valid UTF-8 that is one sequence of `char_len_utf8` bytes is proved here, not assumed.
+   1 verified-calm/str/pattern.rs:{ assume(false); }
+   1 verified-unwind/str/pattern.rs:            // position + needle_last can not overflow if we assume slices
+   1 verified-unwind/str/pattern.rs:        kani::assume(ptr_x.is_aligned());
+   1 verified-unwind/str/pattern.rs:        kani::assume(ptr_y.is_aligned());
+   1 verified-unwind/str/pattern.rs:        kani::assume(xs.len() == ys.len());
+   1 verified-unwind/str/pattern.rs:    // ASSUMED (README.md): the body, which passes a closure to `fold`, is not verified.
+   1 verified-unwind/str/pattern.rs:    //@ assume_correct
+   1 verified-unwind/str/pattern.rs:// ASSUMED (README.md, A3): the upcast of a lifetime-free, parameter-free enum to itself is the
+   1 verified-unwind/str/pattern.rs:// Challenge 20: MultiCharEqSearcher's variance obligation. CharIndices_upcast (assumed, in VeriFast's std specs) says the upcast keeps
+   1 verified-unwind/str/pattern.rs:// directory. README.md says what is proved and what is assumed. Trusted steps in this file:
+   1 verified-unwind/str/pattern.rs:// for a Unicode scalar value, valid UTF-8 that is one sequence of `char_len_utf8` bytes is proved here, not assumed.
+   1 verified-unwind/str/pattern.rs:{ assume(false); }
+   1 verified/str/pattern.rs:            // position + needle_last can not overflow if we assume slices
+   1 verified/str/pattern.rs:        kani::assume(ptr_x.is_aligned());
+   1 verified/str/pattern.rs:        kani::assume(ptr_y.is_aligned());
+   1 verified/str/pattern.rs:        kani::assume(xs.len() == ys.len());
+   1 verified/str/pattern.rs:    // ASSUMED (README.md): the body, which passes a closure to `fold`, is not verified.
+   1 verified/str/pattern.rs:    // Also assumed, with the body: if the body panicked, the bytes would be back too. (It does not panic, but this does not say so.)
+   1 verified/str/pattern.rs:    //@ assume_correct
+   1 verified/str/pattern.rs:// ASSUMED (README.md, A3): the upcast of a lifetime-free, parameter-free enum to itself is the
+   1 verified/str/pattern.rs:// Challenge 20: MultiCharEqSearcher's variance obligation. CharIndices_upcast (assumed, in VeriFast's std specs) says the upcast keeps
+   1 verified/str/pattern.rs:// directory. README.md says what is proved and what is assumed. Trusted steps in this file:
+   1 verified/str/pattern.rs:// for a Unicode scalar value, valid UTF-8 that is one sequence of `char_len_utf8` bytes is proved here, not assumed.
+   1 verified/str/pattern.rs:{ assume(false); }
