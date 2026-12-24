@@ -1,0 +1,10 @@
+Mutant: M-len-req-no-slice-bound
+Breaks: len no longer requires length <= MAX_SLICE_LEN, which its body tells the optimizer (intrinsics::assume, whose precondition VeriFast checks).
+Function: vec::Vec::<T, A>::len
+Refused-by: verifast
+
+--- a/vec/mod.rs
++++ b/vec/mod.rs
+@@ -4117 +4117 @@
+-    //@ req [?f](*self).len |-> ?length &*& length <= std::mem::MAX_SLICE_LEN::<T>();
++    //@ req [?f](*self).len |-> ?length;

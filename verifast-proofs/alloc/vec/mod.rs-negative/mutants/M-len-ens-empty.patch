@@ -1,0 +1,10 @@
+Mutant: M-len-ens-empty
+Breaks: The postcondition of len says that every vector is empty (length == 0).
+Function: vec::Vec::<T, A>::len
+Refused-by: verifast
+
+--- a/vec/mod.rs
++++ b/vec/mod.rs
+@@ -4118 +4118 @@
+-    //@ ens [f](*self).len |-> length &*& result == length;
++    //@ ens [f](*self).len |-> length &*& result == length &*& length == 0;

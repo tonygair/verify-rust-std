@@ -1,0 +1,10 @@
+Mutant: M-try_remove-ens-last
+Breaks: The postcondition of try_remove says the element removed is always the last one (index + 1 == length).
+Function: vec::Vec::<T, A>::try_remove
+Refused-by: verifast
+
+--- a/vec/mod.rs
++++ b/vec/mod.rs
+@@ -3240 +3240 @@
+-            result == std::option::Option::Some(nth(index, vs)) &*& <T>.own(t, nth(index, vs))
++            result == std::option::Option::Some(nth(index, vs)) &*& <T>.own(t, nth(index, vs)) &*& index + 1 == length

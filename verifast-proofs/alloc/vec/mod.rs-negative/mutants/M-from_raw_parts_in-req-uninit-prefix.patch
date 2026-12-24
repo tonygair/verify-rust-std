@@ -5,7 +5,7 @@ Refused-by: verifast
 
 --- a/vec/mod.rs
 +++ b/vec/mod.rs
-@@ -1170,2 +1170,2 @@
+@@ -1708,2 +1708,2 @@
 -        array_at_lft(alloc_id.lft, ptr, length, ?elems) &*& foreach(elems, own(t)) &*&
 -        array_at_lft_(alloc_id.lft, ptr + length, capacity - length, _);
 +        array_at_lft(alloc_id.lft, ptr, 0, ?elems) &*& foreach(elems, own(t)) &*&

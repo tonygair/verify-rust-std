@@ -1,0 +1,10 @@
+Mutant: M-remove-code-first
+Breaks: remove removes the first element, not the one at index.
+Function: vec::Vec::<T, A>::remove
+Refused-by: verifast
+
+--- a/vec/mod.rs
++++ b/vec/mod.rs
+@@ -3185 +3185 @@
+-        match self.try_remove(index) {
++        match self.try_remove(0) {

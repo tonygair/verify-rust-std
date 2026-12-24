@@ -33,12 +33,15 @@ rustup run "$TOOLCHAIN" rustc --crate-type proc-macro --out-dir "$TMP" safety-st
 SAFETY=$(ls "$TMP"/libsafety.*)
 
 OPTIONS="-skip_specless_fns -ignore_unwind_paths -allow_assume -allow_dead_code"
+STATEMENTS=2470
 # Debug assertions on only: RawVec's proof (raw_vec/mod.rs, from VeriFast's tests) takes a fact in the postcondition of
 # layout_array from a `debug_assert!`, so it is refused with debug assertions off. See README.md.
 for DEBUG in on; do
   RUSTC_ARGS="--edition 2024 --crate-name alloc -C debug-assertions=$DEBUG --extern safety=$SAFETY"
   verifast -rustc_args "$RUSTC_ARGS" $OPTIONS verified/lib.rs > "$TMP/out" 2>&1 || { grep -A5 ': error' "$TMP/out" | head -n 20; stop "VeriFast refuses the proof (debug assertions $DEBUG)."; }
   grep '^0 errors found' "$TMP/out" || stop "VeriFast does not report 0 errors (debug assertions $DEBUG)."
+  # The number of statements verified is pinned, so that a function or proof that is no longer verified shows.
+  grep -q "^0 errors found ($STATEMENTS statements verified)" "$TMP/out" || stop "VeriFast does not report $STATEMENTS statements verified (debug assertions $DEBUG)."
   echo "ok: VeriFast, debug assertions $DEBUG"
 done
 

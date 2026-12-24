@@ -1,0 +1,10 @@
+Mutant: M-RawVecInner_share__upcast-req-no-subtype
+Breaks: RawVecInner_share__upcast no longer requires A0 <: A1, which std::alloc::Allocator_share_upcast needs.
+Function: raw_vec::RawVecInner_share__upcast
+Refused-by: verifast
+
+--- a/raw_vec/mod.rs
++++ b/raw_vec/mod.rs
+@@ -198 +198 @@
+-    req type_interp::<A0>() &*& type_interp::<A1>() &*& [_]RawVecInner_share_::<A0>(k, t, l, ?elemLayout, ?alloc_id, ?ptr, ?capacity) &*& is_subtype_of::<A0, A1>() == true &*& is_subtype_of::<RawVecInner<A0>, RawVecInner<A1>>() == true;
++    req type_interp::<A0>() &*& type_interp::<A1>() &*& [_]RawVecInner_share_::<A0>(k, t, l, ?elemLayout, ?alloc_id, ?ptr, ?capacity) &*& is_subtype_of::<RawVecInner<A0>, RawVecInner<A1>>() == true;

@@ -1,0 +1,10 @@
+Mutant: M-swap_remove-code-bound
+Breaks: swap_remove panics only if index > len, so index == len reads past the elements.
+Function: vec::Vec::<T, A>::swap_remove
+Refused-by: verifast
+
+--- a/vec/mod.rs
++++ b/vec/mod.rs
+@@ -2941 +2941 @@
+-        if index >= len {
++        if index > len {

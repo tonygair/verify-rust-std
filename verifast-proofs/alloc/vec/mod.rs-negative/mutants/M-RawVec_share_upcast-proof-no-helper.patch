@@ -1,0 +1,10 @@
+Mutant: M-RawVec_share_upcast-proof-no-helper
+Breaks: The proof of RawVec_share_upcast does not call RawVec_share__upcast.
+Function: raw_vec::RawVec_share_upcast
+Refused-by: verifast
+
+--- a/raw_vec/mod.rs
++++ b/raw_vec/mod.rs
+@@ -833 +833 @@
+-    RawVec_share__upcast::<T0, T1, A0, A1>(k, t, l);
++    // (removed)

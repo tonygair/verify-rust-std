@@ -1,0 +1,10 @@
+Mutant: M-Vec_share__inv-ens-strict
+Breaks: Vec_share__inv says length < capacity, which is false for a full vector.
+Function: vec::Vec_share__inv
+Refused-by: verifast
+
+--- a/vec/mod.rs
++++ b/vec/mod.rs
+@@ -624 +624 @@
+-    ens ptr != 0 &*& 0 <= length &*& length <= capacity &*& length <= std::mem::MAX_SLICE_LEN::<T>();
++    ens ptr != 0 &*& 0 <= length &*& length < capacity &*& length <= std::mem::MAX_SLICE_LEN::<T>();

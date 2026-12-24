@@ -1,0 +1,10 @@
+Mutant: M-len-code-plus-one
+Breaks: len returns one more than the length.
+Function: vec::Vec::<T, A>::len
+Refused-by: verifast
+
+--- a/vec/mod.rs
++++ b/vec/mod.rs
+@@ -4140 +4140 @@
+-        len
++        len + 1

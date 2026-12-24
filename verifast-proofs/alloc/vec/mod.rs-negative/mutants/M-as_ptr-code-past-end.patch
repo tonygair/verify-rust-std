@@ -1,0 +1,10 @@
+Mutant: M-as_ptr-code-past-end
+Breaks: as_ptr returns the pointer one element past the buffer's pointer.
+Function: vec::Vec::<T, A>::as_ptr
+Refused-by: verifast
+
+--- a/vec/mod.rs
++++ b/vec/mod.rs
+@@ -2562 +2562 @@
+-        r
++        unsafe { r.add(1) }

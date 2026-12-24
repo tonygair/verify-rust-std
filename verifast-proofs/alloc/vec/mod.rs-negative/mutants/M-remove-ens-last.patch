@@ -1,0 +1,10 @@
+Mutant: M-remove-ens-last
+Breaks: The postcondition of remove says the element removed is always the last one (index + 1 == length).
+Function: vec::Vec::<T, A>::remove
+Refused-by: verifast
+
+--- a/vec/mod.rs
++++ b/vec/mod.rs
+@@ -3158 +3158 @@
+-                result == nth(index, vs) &*& <T>.own(t, result)
++                result == nth(index, vs) &*& <T>.own(t, result) &*& index + 1 == length

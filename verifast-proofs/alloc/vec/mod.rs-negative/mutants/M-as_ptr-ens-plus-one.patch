@@ -1,0 +1,10 @@
+Mutant: M-as_ptr-ens-plus-one
+Breaks: The postcondition of as_ptr says the result is one element past the buffer's pointer.
+Function: vec::Vec::<T, A>::as_ptr
+Refused-by: verifast
+
+--- a/vec/mod.rs
++++ b/vec/mod.rs
+@@ -2544 +2544 @@
+-    //@ ens [q]lifetime_token(k) &*& result == ptr;
++    //@ ens [q]lifetime_token(k) &*& result == ptr + 1;

@@ -192,13 +192,49 @@ lem RawVecInner_drop<A>()
     std::num::niche_types::close_UsizeNoHighBit_own(_t, _v.cap);
 }
 
+// RawVecInner_share_ at a supertype, keeping its parameters. Proved with std::alloc::Allocator_share_upcast and the generated
+// place lemmas.
+lem RawVecInner_share__upcast<A0, A1>(k: lifetime_t, t: thread_id_t, l: *RawVecInner<A0>)
+    req type_interp::<A0>() &*& type_interp::<A1>() &*& [_]RawVecInner_share_::<A0>(k, t, l, ?elemLayout, ?alloc_id, ?ptr, ?capacity) &*& is_subtype_of::<A0, A1>() == true &*& is_subtype_of::<RawVecInner<A0>, RawVecInner<A1>>() == true;
+    ens type_interp::<A0>() &*& type_interp::<A1>() &*& [_]RawVecInner_share_::<A1>(k, t, l as *RawVecInner<A1>, elemLayout, alloc_id, ptr, capacity);
+{
+    open [_]RawVecInner_share_::<A0>(k, t, l, elemLayout, alloc_id, ptr, capacity);
+    let l1 = l as *RawVecInner<A1>;
+    RawVecInner_fields_upcast::<A0, A1>(l);
+    std::alloc::Allocator_share_upcast::<A0, A1>(&(*l).alloc);
+    produce_lem_ptr_chunk implies_frac(RawVecInner_frac_borrow_content::<A0>(l, elemLayout, ptr, capacity), RawVecInner_frac_borrow_content::<A1>(l1, elemLayout, ptr, capacity))() {
+        open [?f]RawVecInner_frac_borrow_content::<A0>(l, elemLayout, ptr, capacity)();
+        RawVecInner_padding_upcast::<A0, A1>(l);
+        open [f]RawVecInner_ptr::<A0>(l, ?u);
+        close [f]RawVecInner_ptr::<A1>(l1, u);
+        open [f]RawVecInner_cap::<A0>(l, ?cap);
+        close [f]RawVecInner_cap::<A1>(l1, cap);
+        close [f]RawVecInner_frac_borrow_content::<A1>(l1, elemLayout, ptr, capacity)();
+    } {
+        produce_lem_ptr_chunk implies_frac(RawVecInner_frac_borrow_content::<A1>(l1, elemLayout, ptr, capacity), RawVecInner_frac_borrow_content::<A0>(l, elemLayout, ptr, capacity))() {
+            open [?f]RawVecInner_frac_borrow_content::<A1>(l1, elemLayout, ptr, capacity)();
+            RawVecInner_padding_downcast::<A0, A1>(l);
+            open [f]RawVecInner_ptr::<A1>(l1, ?u);
+            close [f]RawVecInner_ptr::<A0>(l, u);
+            open [f]RawVecInner_cap::<A1>(l1, ?cap);
+            close [f]RawVecInner_cap::<A0>(l, cap);
+            close [f]RawVecInner_frac_borrow_content::<A0>(l, elemLayout, ptr, capacity)();
+        } {
+            frac_borrow_implies(k, RawVecInner_frac_borrow_content::<A0>(l, elemLayout, ptr, capacity), RawVecInner_frac_borrow_content::<A1>(l1, elemLayout, ptr, capacity));
+        }
+    }
+    close RawVecInner_share_::<A1>(k, t, l1, elemLayout, alloc_id, ptr, capacity);
+    leak RawVecInner_share_::<A1>(k, t, l1, elemLayout, alloc_id, ptr, capacity);
+}
+
 lem RawVecInner_share_upcast<A0, A1>(k: lifetime_t, t: thread_id_t, l: *RawVecInner<A0>)
     req type_interp::<A0>() &*& type_interp::<A1>() &*& [_]RawVecInner_share::<A0>(k, t, l) &*& is_subtype_of::<A0, A1>() == true &*& is_subtype_of::<RawVecInner<A0>, RawVecInner<A1>>() == true;
     ens type_interp::<A0>() &*& type_interp::<A1>() &*& [_]RawVecInner_share::<A1>(k, t, l as *RawVecInner<A1>);
 {
-    // NOT PROVED (RawVecInner_own_mono below is proved). It would take a lemma for the variance of
-    // std::alloc::Allocator_share, like std::alloc::Allocator_upcast for Allocator.
-    assume(false);
+    open [_]RawVecInner_share::<A0>(k, t, l);
+    RawVecInner_share__upcast::<A0, A1>(k, t, l);
+    close RawVecInner_share::<A1>(k, t, l as *RawVecInner<A1>);
+    leak RawVecInner_share::<A1>(k, t, l as *RawVecInner<A1>);
 }
 
 lem RawVecInner_own_mono<A0, A1>()
@@ -773,13 +809,30 @@ lem close_RawVec_full_borrow<T, A>(k: lifetime_t, t: thread_id_t, l: *RawVec<T, 
 
 pred<T, A> <RawVec<T, A>>.own(t, self_) = RawVec(t, self_, ?alloc_id, ?ptr, ?capacity) &*& array_at_lft_(alloc_id.lft, ptr, capacity, _);
 
+// RawVec_share_ at a supertype, keeping its parameters: RawVec_share_ is RawVecInner_share_ of the field `inner`, with
+// Layout::new::<T>(), which subtyping does not change.
+lem RawVec_share__upcast<T0, T1, A0, A1>(k: lifetime_t, t: thread_id_t, l: *RawVec<T0, A0>)
+    req type_interp::<A0>() &*& type_interp::<A1>() &*& [_]RawVec_share_::<T0, A0>(k, t, l, ?alloc_id, ?ptr, ?capacity) &*& is_subtype_of::<T0, T1>() == true &*& is_subtype_of::<A0, A1>() == true &*& is_subtype_of::<RawVec<T0, A0>, RawVec<T1, A1>>() == true;
+    ens type_interp::<A0>() &*& type_interp::<A1>() &*& [_]RawVec_share_::<T1, A1>(k, t, l as *RawVec<T1, A1>, alloc_id, ptr as *T1, capacity);
+{
+    open [_]RawVec_share_::<T0, A0>(k, t, l, alloc_id, ptr, capacity);
+    let l1 = l as *RawVec<T1, A1>;
+    RawVec_fields_upcast::<T0, T1, A0, A1>(l);
+    RawVecInner_subtype::<A0, A1>();
+    subtype_layout::<T0, T1>();
+    RawVecInner_share__upcast::<A0, A1>(k, t, &(*l).inner);
+    close RawVec_share_::<T1, A1>(k, t, l1, alloc_id, ptr as *T1, capacity);
+    leak RawVec_share_::<T1, A1>(k, t, l1, alloc_id, ptr as *T1, capacity);
+}
+
 lem RawVec_share_upcast<T0, T1, A0, A1>(k: lifetime_t, t: thread_id_t, l: *RawVec<T0, A0>)
     req type_interp::<T0>() &*& type_interp::<T1>() &*& type_interp::<A0>() &*& type_interp::<A1>() &*& [_]RawVec_share::<T0, A0>(k, t, l) &*& is_subtype_of::<T0, T1>() == true &*& is_subtype_of::<A0, A1>() == true &*& is_subtype_of::<RawVec<T0, A0>, RawVec<T1, A1>>() == true;
     ens type_interp::<T0>() &*& type_interp::<T1>() &*& type_interp::<A0>() &*& type_interp::<A1>() &*& [_]RawVec_share::<T1, A1>(k, t, l as *RawVec<T1, A1>);
 {
-    // NOT PROVED (RawVec_own_mono below is proved). It would take the same as RawVecInner_share_upcast: a lemma for the
-    // variance of std::alloc::Allocator_share.
-    assume(false);
+    open [_]RawVec_share::<T0, A0>(k, t, l);
+    RawVec_share__upcast::<T0, T1, A0, A1>(k, t, l);
+    close RawVec_share::<T1, A1>(k, t, l as *RawVec<T1, A1>);
+    leak RawVec_share::<T1, A1>(k, t, l as *RawVec<T1, A1>);
 }
 
 // The non-own predicate at a supertype.

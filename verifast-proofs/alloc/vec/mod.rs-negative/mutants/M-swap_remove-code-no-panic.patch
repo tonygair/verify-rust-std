@@ -1,0 +1,10 @@
+Mutant: M-swap_remove-code-no-panic
+Breaks: swap_remove does not panic when index >= len.
+Function: vec::Vec::<T, A>::swap_remove
+Refused-by: verifast
+
+--- a/vec/mod.rs
++++ b/vec/mod.rs
+@@ -2942 +2942 @@
+-            assert_failed(index, len);
++            ();

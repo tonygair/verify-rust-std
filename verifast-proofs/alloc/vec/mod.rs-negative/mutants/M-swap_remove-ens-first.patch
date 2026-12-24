@@ -1,0 +1,10 @@
+Mutant: M-swap_remove-ens-first
+Breaks: The postcondition of swap_remove says the result is the first element, not the one at index.
+Function: vec::Vec::<T, A>::swap_remove
+Refused-by: verifast
+
+--- a/vec/mod.rs
++++ b/vec/mod.rs
+@@ -2904 +2904 @@
+-                <T>.own(t, result) &*& result == nth(index, vs) &*&
++                <T>.own(t, result) &*& result == nth(0, vs) &*&

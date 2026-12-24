@@ -1,0 +1,10 @@
+Mutant: M-RawVecInner_share_upcast-proof-no-helper
+Breaks: The proof of RawVecInner_share_upcast does not call RawVecInner_share__upcast, so nothing gives the shared allocator at the supertype.
+Function: raw_vec::RawVecInner_share_upcast
+Refused-by: verifast
+
+--- a/raw_vec/mod.rs
++++ b/raw_vec/mod.rs
+@@ -235 +235 @@
+-    RawVecInner_share__upcast::<A0, A1>(k, t, l);
++    // (removed)

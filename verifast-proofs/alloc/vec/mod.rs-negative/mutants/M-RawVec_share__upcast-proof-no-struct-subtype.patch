@@ -1,0 +1,10 @@
+Mutant: M-RawVec_share__upcast-proof-no-struct-subtype
+Breaks: The proof of RawVec_share__upcast does not call the generated RawVecInner_subtype, so RawVecInner<A0> <: RawVecInner<A1> is not known.
+Function: raw_vec::RawVec_share__upcast
+Refused-by: verifast
+
+--- a/raw_vec/mod.rs
++++ b/raw_vec/mod.rs
+@@ -821 +821 @@
+-    RawVecInner_subtype::<A0, A1>();
++    // (removed)

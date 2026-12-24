@@ -1,0 +1,10 @@
+Mutant: M-try_remove-code-bound
+Breaks: try_remove returns None only if index > len, so index == len reads past the elements.
+Function: vec::Vec::<T, A>::try_remove
+Refused-by: verifast
+
+--- a/vec/mod.rs
++++ b/vec/mod.rs
+@@ -3261 +3261 @@
+-        if index >= len {
++        if index > len {

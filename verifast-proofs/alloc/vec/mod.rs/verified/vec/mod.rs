@@ -604,6 +604,404 @@ lem Vec_send<T, A>(t1: thread_id_t)
     close Vec_own::<T, A>(t1, v);
 }
 
+// A shared vector: the buffer as RawVec's proof shares it (alloc_id, ptr, capacity), and a fractional borrow of `len`
+// and the padding. This says nothing about the elements, so it serves `&self` methods that do not read them (len,
+// as_ptr, capacity); its variance (Vec_share_upcast) is proved.
+
+pred_ctor Vec_frac_borrow_content<T, A>(l: *Vec<T, A>, length: usize)(;) =
+    struct_Vec_padding(l) &*& (*l).len |-> length;
+
+pred Vec_share_<T, A>(k: lifetime_t, t: thread_id_t, l: *Vec<T, A>, alloc_id: std::alloc::alloc_id_t, ptr: *T, capacity: usize, length: usize) =
+    pointer_within_limits(&(*l).buf) == true &*&
+    [_]raw_vec::RawVec_share_(k, t, &(*l).buf, alloc_id, ptr, capacity) &*& 0 <= length &*& length <= capacity &*&
+    [_]frac_borrow(k, Vec_frac_borrow_content(l, length));
+
+pred<T, A> <Vec<T, A>>.share(k, t, l) = [_]Vec_share_(k, t, l, _, _, _, _);
+
+// The length fits a slice: what `len` tells the optimizer (intrinsics::assume).
+lem Vec_share__inv<T, A>()
+    req [_]Vec_share_::<T, A>(?k, ?t, ?l, ?alloc_id, ?ptr, ?capacity, ?length);
+    ens ptr != 0 &*& 0 <= length &*& length <= capacity &*& length <= std::mem::MAX_SLICE_LEN::<T>();
+{
+    open Vec_share_(k, t, l, alloc_id, ptr, capacity, length);
+    raw_vec::RawVec_share__inv::<T, A>();
+    std::mem::MAX_SLICE_LEN_def::<T>();
+    let size = std::mem::size_of::<T>();
+    if size != 0 {
+        assert std::alloc::Layout::new::<T>().repeat(capacity) == some(pair(?allocLayout, ?stride));
+        std::alloc::Layout_repeat_some(std::alloc::Layout::new::<T>(), capacity);
+        std::alloc::Layout_inv(std::alloc::Layout::new::<T>());
+        std::alloc::Layout_inv(allocLayout);
+        if capacity != 0 {
+            mul_mono_l(size, stride, capacity - 1);
+            assert capacity * size == (capacity - 1) * size + size;
+            assert capacity * size <= allocLayout.size();
+        }
+        mul_mono_l(length, capacity, size);
+        is_power_of_2_pos(allocLayout.align());
+        div_rem_nonneg(isize::MAX, allocLayout.align());
+        assert length * size <= isize::MAX;
+        div_rem_nonneg(isize::MAX, size);
+        let q = isize::MAX / size;
+        if length > q {
+            mul_mono_l(q + 1, length, size);
+            assert (q + 1) * size == q * size + size;
+            assert false;
+        }
+    }
+}
+
+lem Vec_share__mono<T, A>(k: lifetime_t, k1: lifetime_t, t: thread_id_t, l: *Vec<T, A>)
+    req type_interp::<T>() &*& type_interp::<A>() &*& lifetime_inclusion(k1, k) == true &*& [_]Vec_share_::<T, A>(k, t, l, ?alloc_id, ?ptr, ?capacity, ?length);
+    ens type_interp::<T>() &*& type_interp::<A>() &*& [_]Vec_share_::<T, A>(k1, t, l, alloc_id, ptr, capacity, length);
+{
+    open Vec_share_(k, t, l, alloc_id, ptr, capacity, length);
+    raw_vec::RawVec_share__mono::<T, A>(k, k1, t, &(*l).buf);
+    frac_borrow_mono(k, k1, Vec_frac_borrow_content(l, length));
+    close Vec_share_::<T, A>(k1, t, l, alloc_id, ptr, capacity, length);
+    leak Vec_share_::<T, A>(k1, t, l, alloc_id, ptr, capacity, length);
+}
+
+lem Vec_share_mono<T, A>(k: lifetime_t, k1: lifetime_t, t: thread_id_t, l: *Vec<T, A>)
+    req type_interp::<T>() &*& type_interp::<A>() &*& lifetime_inclusion(k1, k) == true &*& [_]Vec_share::<T, A>(k, t, l);
+    ens type_interp::<T>() &*& type_interp::<A>() &*& [_]Vec_share::<T, A>(k1, t, l);
+{
+    open Vec_share::<T, A>(k, t, l);
+    Vec_share__mono::<T, A>(k, k1, t, l);
+    close Vec_share::<T, A>(k1, t, l);
+    leak Vec_share::<T, A>(k1, t, l);
+}
+
+lem Vec_sync<T, A>(t1: thread_id_t)
+    req type_interp::<T>() &*& type_interp::<A>() &*& is_Sync(typeid(Vec<T, A>)) == true &*& [_]Vec_share::<T, A>(?k, ?t0, ?l);
+    ens type_interp::<T>() &*& type_interp::<A>() &*& [_]Vec_share::<T, A>(k, t1, l);
+{
+    open Vec_share::<T, A>(k, t0, l);
+    open Vec_share_::<T, A>(k, t0, l, ?alloc_id, ?ptr, ?capacity, ?length);
+    raw_vec::RawVec_sync_::<T, A>(t1);
+    close Vec_share_::<T, A>(k, t1, l, alloc_id, ptr, capacity, length);
+    leak Vec_share_::<T, A>(k, t1, l, alloc_id, ptr, capacity, length);
+    close Vec_share::<T, A>(k, t1, l);
+    leak Vec_share::<T, A>(k, t1, l);
+}
+
+lem Vec_share_full<T, A>(k: lifetime_t, t: thread_id_t, l: *Vec<T, A>)
+    req type_interp::<T>() &*& type_interp::<A>() &*& atomic_mask(MaskTop) &*& full_borrow(k, Vec_full_borrow_content::<T, A>(t, l)) &*& [?q]lifetime_token(k) &*& ref_origin(l) == l;
+    ens type_interp::<T>() &*& type_interp::<A>() &*& atomic_mask(MaskTop) &*& [_]Vec_share::<T, A>(k, t, l) &*& [q]lifetime_token(k);
+{
+    let klong = open_full_borrow_strong_m(k, Vec_full_borrow_content::<T, A>(t, l), q);
+    open Vec_full_borrow_content::<T, A>(t, l)();
+    assert Vec_own::<T, A>(t, ?self_);
+    open <Vec<T, A>>.own(t, self_);
+    open Vec::<T, A>(t, self_, ?alloc_id, ?ptr, ?capacity, ?length);
+    assert array_at_lft(_, ptr, length, ?elems);
+    open_points_to(l);
+    close_points_to(&(*l).buf);
+    points_to_limits(&(*l).buf);
+    raw_vec::close_RawVec_full_borrow_content_::<T, A>(t, &(*l).buf, alloc_id, ptr, capacity);
+    close Vec_frac_borrow_content::<T, A>(l, length)();
+    {
+        // The elements stay in the borrow: the share does not need them.
+        pred Ctx() =
+            array_at_lft(alloc_id.lft, ptr, length, elems) &*& foreach(elems, own(t)) &*&
+            array_at_lft_(alloc_id.lft, ptr + length, capacity - length, _) &*& 0 <= length &*& length <= capacity;
+        close Ctx();
+        produce_lem_ptr_chunk full_borrow_convert_strong(Ctx, sep(raw_vec::RawVec_full_borrow_content_::<T, A>(t, &(*l).buf, alloc_id, ptr, capacity), Vec_frac_borrow_content::<T, A>(l, length)), klong, Vec_full_borrow_content::<T, A>(t, l))() {
+            open Ctx();
+            open sep(raw_vec::RawVec_full_borrow_content_::<T, A>(t, &(*l).buf, alloc_id, ptr, capacity), Vec_frac_borrow_content::<T, A>(l, length))();
+            raw_vec::open_RawVec_full_borrow_content_::<T, A>(t, &(*l).buf, alloc_id, ptr, capacity);
+            open Vec_frac_borrow_content::<T, A>(l, length)();
+            assert (*l).buf |-> ?b;
+            close Vec::<T, A>(t, Vec::<T, A> { buf: b, len: length }, alloc_id, ptr, capacity, length);
+            close <Vec<T, A>>.own(t, Vec::<T, A> { buf: b, len: length });
+            close Vec_full_borrow_content::<T, A>(t, l)();
+        } {
+            close sep(raw_vec::RawVec_full_borrow_content_::<T, A>(t, &(*l).buf, alloc_id, ptr, capacity), Vec_frac_borrow_content::<T, A>(l, length))();
+            close_full_borrow_strong_m(klong, Vec_full_borrow_content::<T, A>(t, l), sep(raw_vec::RawVec_full_borrow_content_::<T, A>(t, &(*l).buf, alloc_id, ptr, capacity), Vec_frac_borrow_content::<T, A>(l, length)));
+            full_borrow_mono(klong, k, sep(raw_vec::RawVec_full_borrow_content_::<T, A>(t, &(*l).buf, alloc_id, ptr, capacity), Vec_frac_borrow_content::<T, A>(l, length)));
+            full_borrow_split_m(k, raw_vec::RawVec_full_borrow_content_::<T, A>(t, &(*l).buf, alloc_id, ptr, capacity), Vec_frac_borrow_content::<T, A>(l, length));
+        }
+    }
+    raw_vec::close_RawVec_full_borrow::<T, A>(k, t, &(*l).buf, alloc_id, ptr, capacity);
+    raw_vec::RawVec_share_full_::<T, A>(k, &(*l).buf);
+    full_borrow_into_frac_m(k, Vec_frac_borrow_content::<T, A>(l, length));
+    close Vec_share_::<T, A>(k, t, l, alloc_id, ptr, capacity, length);
+    leak Vec_share_::<T, A>(k, t, l, alloc_id, ptr, capacity, length);
+    close Vec_share::<T, A>(k, t, l);
+    leak Vec_share::<T, A>(k, t, l);
+}
+
+pred Vec_share_end_token<T, A>(k: lifetime_t, t: thread_id_t, l: *Vec<T, A>, alloc_id: std::alloc::alloc_id_t, ptr: *T, capacity: usize, length: usize) =
+    raw_vec::RawVec_share_end_token(k, t, &(*l).buf, alloc_id, ptr, capacity) &*& 0 <= length &*& length <= capacity &*&
+    borrow_end_token(k, Vec_frac_borrow_content(l, length));
+
+// Lends a vector for k as a shared vector; end_share_Vec gives it back when k has ended.
+lem share_Vec<T, A>(k: lifetime_t, l: *Vec<T, A>)
+    nonghost_callers_only
+    req [?q]lifetime_token(k) &*& *l |-> ?self_ &*& Vec(?t, self_, ?alloc_id, ?ptr, ?capacity, ?length);
+    ens [q]lifetime_token(k) &*& [_]Vec_share_(k, t, l, alloc_id, ptr, capacity, length) &*& Vec_share_end_token(k, t, l, alloc_id, ptr, capacity, length);
+{
+    open Vec(t, self_, alloc_id, ptr, capacity, length);
+    open_points_to(l);
+    close_points_to(&(*l).buf);
+    points_to_limits(&(*l).buf);
+    raw_vec::share_RawVec(k, &(*l).buf);
+    close Vec_frac_borrow_content::<T, A>(l, length)();
+    borrow(k, Vec_frac_borrow_content::<T, A>(l, length));
+    full_borrow_into_frac(k, Vec_frac_borrow_content::<T, A>(l, length));
+    close Vec_share_::<T, A>(k, t, l, alloc_id, ptr, capacity, length);
+    leak Vec_share_::<T, A>(k, t, l, alloc_id, ptr, capacity, length);
+    close Vec_share_end_token(k, t, l, alloc_id, ptr, capacity, length);
+}
+
+lem end_share_Vec<T, A>(l: *Vec<T, A>)
+    nonghost_callers_only
+    req Vec_share_end_token(?k, ?t, l, ?alloc_id, ?ptr, ?capacity, ?length) &*& [_]lifetime_dead_token(k);
+    ens *l |-> ?self_ &*& Vec(t, self_, alloc_id, ptr, capacity, length);
+{
+    open Vec_share_end_token(k, t, l, alloc_id, ptr, capacity, length);
+    raw_vec::end_share_RawVec(&(*l).buf);
+    borrow_end(k, Vec_frac_borrow_content::<T, A>(l, length));
+    open Vec_frac_borrow_content::<T, A>(l, length)();
+    open_points_to(&(*l).buf);
+    close_points_to(l);
+    raw_vec::RawVec_inv::<T, A>();
+    close Vec(t, *l, alloc_id, ptr, capacity, length);
+}
+
+// A shared reference made from a shared vector is a shared vector (with atomic_mask, for the obligation init_ref_Vec).
+lem init_ref_Vec_m<T, A>(l: *Vec<T, A>)
+    req type_interp::<T>() &*& type_interp::<A>() &*& atomic_mask(Nlft) &*& ref_init_perm(l, ?l0) &*& [_]Vec_share_::<T, A>(?k, ?t, l0, ?alloc_id, ?ptr, ?capacity, ?length) &*& [?q]lifetime_token(k);
+    ens type_interp::<T>() &*& type_interp::<A>() &*& atomic_mask(Nlft) &*& [q]lifetime_token(k) &*& [_]Vec_share_::<T, A>(k, t, l, alloc_id, ptr, capacity, length) &*& [_]frac_borrow(k, ref_initialized_(l));
+{
+    open_ref_init_perm_Vec(l);
+    open Vec_share_::<T, A>(k, t, l0, alloc_id, ptr, capacity, length);
+    raw_vec::init_ref_RawVec_m::<T, A>(&(*l).buf);
+    frac_borrow_sep(k, Vec_frac_borrow_content(l0, length), ref_initialized_(&(*l).buf));
+    let klong = open_frac_borrow_strong_m(k, sep_(Vec_frac_borrow_content(l0, length), ref_initialized_(&(*l).buf)), q);
+    open [?f]sep_(Vec_frac_borrow_content(l0, length), ref_initialized_(&(*l).buf))();
+    open [f]Vec_frac_borrow_content::<T, A>(l0, length)();
+    open [f]ref_initialized_::<raw_vec::RawVec<T, A>>(&(*l).buf)();
+    init_ref_readonly(&(*l).len, 1/2);
+    init_ref_padding_Vec(l, 1/2);
+    {
+        pred P() = ref_padding_initialized(l);
+        close [1 - f/2]P();
+        close_ref_initialized_Vec(l);
+        open P();
+    }
+    {
+        pred Ctx() =
+            [f/2]ref_initialized(&(*l).buf) &*&
+            ref_padding_end_token(l, l0, f/2) &*& [f/2]struct_Vec_padding(l0) &*& [1 - f/2]ref_padding_initialized(l) &*&
+            ref_readonly_end_token(&(*l).len, &(*l0).len, f/2) &*& [f/2](*l0).len |-> length &*& [1 - f/2]ref_initialized(&(*l).len);
+        produce_lem_ptr_chunk frac_borrow_convert_strong(Ctx, scaledp(f/2, sep_(ref_initialized_(l), Vec_frac_borrow_content(l, length))), klong, f, sep_(Vec_frac_borrow_content(l0, length), ref_initialized_(&(*l).buf)))() {
+            open scaledp(f/2, sep_(ref_initialized_(l), Vec_frac_borrow_content(l, length)))();
+            open sep_(ref_initialized_(l), Vec_frac_borrow_content(l, length))();
+            open ref_initialized_::<Vec<T, A>>(l)();
+            open Vec_frac_borrow_content::<T, A>(l, length)();
+            open_ref_initialized_Vec(l);
+            open Ctx();
+            end_ref_readonly(&(*l).len);
+            end_ref_padding_Vec(l);
+            close [f]Vec_frac_borrow_content::<T, A>(l0, length)();
+            close [f]ref_initialized_::<raw_vec::RawVec<T, A>>(&(*l).buf)();
+            close [f]sep_(Vec_frac_borrow_content(l0, length), ref_initialized_(&(*l).buf))();
+        } {
+            close Ctx();
+            close [f/2]ref_initialized_::<Vec<T, A>>(l)();
+            close [f/2]Vec_frac_borrow_content::<T, A>(l, length)();
+            close [f/2]sep_(ref_initialized_(l), Vec_frac_borrow_content(l, length))();
+            close scaledp(f/2, sep_(ref_initialized_(l), Vec_frac_borrow_content(l, length)))();
+            close_frac_borrow_strong_m();
+            full_borrow_mono(klong, k, scaledp(f/2, sep_(ref_initialized_(l), Vec_frac_borrow_content(l, length))));
+        }
+    }
+    full_borrow_into_frac_m(k, scaledp(f/2, sep_(ref_initialized_(l), Vec_frac_borrow_content(l, length))));
+    frac_borrow_implies_scaled(k, f/2, sep_(ref_initialized_(l), Vec_frac_borrow_content(l, length)));
+    frac_borrow_split(k, ref_initialized_(l), Vec_frac_borrow_content(l, length));
+    assert pointer_within_limits(ref_origin(&(*l0).buf)) == true;
+    close Vec_share_::<T, A>(k, t, l, alloc_id, ptr, capacity, length);
+    leak Vec_share_::<T, A>(k, t, l, alloc_id, ptr, capacity, length);
+}
+
+// The same, for code (no atomic_mask): a shared reborrow of a shared vector, e.g. `self.as_ptr()` in a `&mut self` method.
+lem init_ref_Vec_<T, A>(l: *Vec<T, A>)
+    nonghost_callers_only
+    req ref_init_perm(l, ?l0) &*& [_]Vec_share_::<T, A>(?k, ?t, l0, ?alloc_id, ?ptr, ?capacity, ?length) &*& [?q]lifetime_token(k);
+    ens [q]lifetime_token(k) &*& [_]Vec_share_::<T, A>(k, t, l, alloc_id, ptr, capacity, length) &*& [_]frac_borrow(k, ref_initialized_(l));
+{
+    open_ref_init_perm_Vec(l);
+    open Vec_share_::<T, A>(k, t, l0, alloc_id, ptr, capacity, length);
+    raw_vec::init_ref_RawVec_::<T, A>(&(*l).buf);
+    frac_borrow_sep(k, Vec_frac_borrow_content(l0, length), ref_initialized_(&(*l).buf));
+    let klong = open_frac_borrow_strong(k, sep_(Vec_frac_borrow_content(l0, length), ref_initialized_(&(*l).buf)), q);
+    open [?f]sep_(Vec_frac_borrow_content(l0, length), ref_initialized_(&(*l).buf))();
+    open [f]Vec_frac_borrow_content::<T, A>(l0, length)();
+    open [f]ref_initialized_::<raw_vec::RawVec<T, A>>(&(*l).buf)();
+    init_ref_readonly(&(*l).len, 1/2);
+    init_ref_padding_Vec(l, 1/2);
+    {
+        pred P() = ref_padding_initialized(l);
+        close [1 - f/2]P();
+        close_ref_initialized_Vec(l);
+        open P();
+    }
+    {
+        pred Ctx() =
+            [f/2]ref_initialized(&(*l).buf) &*&
+            ref_padding_end_token(l, l0, f/2) &*& [f/2]struct_Vec_padding(l0) &*& [1 - f/2]ref_padding_initialized(l) &*&
+            ref_readonly_end_token(&(*l).len, &(*l0).len, f/2) &*& [f/2](*l0).len |-> length &*& [1 - f/2]ref_initialized(&(*l).len);
+        produce_lem_ptr_chunk frac_borrow_convert_strong(Ctx, scaledp(f/2, sep_(ref_initialized_(l), Vec_frac_borrow_content(l, length))), klong, f, sep_(Vec_frac_borrow_content(l0, length), ref_initialized_(&(*l).buf)))() {
+            open scaledp(f/2, sep_(ref_initialized_(l), Vec_frac_borrow_content(l, length)))();
+            open sep_(ref_initialized_(l), Vec_frac_borrow_content(l, length))();
+            open ref_initialized_::<Vec<T, A>>(l)();
+            open Vec_frac_borrow_content::<T, A>(l, length)();
+            open_ref_initialized_Vec(l);
+            open Ctx();
+            end_ref_readonly(&(*l).len);
+            end_ref_padding_Vec(l);
+            close [f]Vec_frac_borrow_content::<T, A>(l0, length)();
+            close [f]ref_initialized_::<raw_vec::RawVec<T, A>>(&(*l).buf)();
+            close [f]sep_(Vec_frac_borrow_content(l0, length), ref_initialized_(&(*l).buf))();
+        } {
+            close Ctx();
+            close [f/2]ref_initialized_::<Vec<T, A>>(l)();
+            close [f/2]Vec_frac_borrow_content::<T, A>(l, length)();
+            close [f/2]sep_(ref_initialized_(l), Vec_frac_borrow_content(l, length))();
+            close scaledp(f/2, sep_(ref_initialized_(l), Vec_frac_borrow_content(l, length)))();
+            close_frac_borrow_strong(klong, sep_(Vec_frac_borrow_content(l0, length), ref_initialized_(&(*l).buf)), scaledp(f/2, sep_(ref_initialized_(l), Vec_frac_borrow_content(l, length))));
+            full_borrow_mono(klong, k, scaledp(f/2, sep_(ref_initialized_(l), Vec_frac_borrow_content(l, length))));
+        }
+    }
+    full_borrow_into_frac(k, scaledp(f/2, sep_(ref_initialized_(l), Vec_frac_borrow_content(l, length))));
+    frac_borrow_implies_scaled(k, f/2, sep_(ref_initialized_(l), Vec_frac_borrow_content(l, length)));
+    frac_borrow_split(k, ref_initialized_(l), Vec_frac_borrow_content(l, length));
+    assert pointer_within_limits(ref_origin(&(*l0).buf)) == true;
+    close Vec_share_::<T, A>(k, t, l, alloc_id, ptr, capacity, length);
+    leak Vec_share_::<T, A>(k, t, l, alloc_id, ptr, capacity, length);
+}
+
+// Puts an element back between two runs of elements.
+lem array_at_lft_put<T>(p: *T, i: usize)
+    req array_at_lft(?k, p, i, ?xs) &*& points_to_at_lft(k, p + i, ?w) &*& array_at_lft(k, p + i + 1, ?n, ?mid) &*& pointer_within_limits(p + i) == true;
+    ens array_at_lft(k, p, i + 1 + n, append(xs, cons(w, mid)));
+{
+    close array_at_lft(k, p + i, n + 1, cons(w, mid));
+    array_at_lft_join(p);
+}
+
+// array_at_lft_join, with the runs named. When T has size 0, every element is at the same address, so array_at_lft_join(p)
+// may take the runs in either order; this asks for the second run first (the one made last) and checks both lists.
+lem array_at_lft_join2<T>(p: *T, p1: *T, vs1: list<T>, vs2: list<T>)
+    req array_at_lft(?k, p1, ?n2, vs2) &*& array_at_lft(k, p, ?n1, vs1) &*& p1 == p + n1;
+    ens array_at_lft(k, p, n1 + n2, append(vs1, vs2));
+{
+    array_at_lft_join(p);
+}
+
+// length(xs) elements take a multiple of the alignment (induction on xs).
+lem mul_size_aligned<T>(xs: list<i32>)
+    req true;
+    ens 0 <= length(xs) * std::mem::size_of::<T>() &*& (length(xs) * std::mem::size_of::<T>()) % std::mem::align_of::<T>() == 0;
+{
+    match xs {
+        nil => {
+            std::alloc::Layout_inv(std::alloc::Layout::new::<T>());
+            div_rem_nonneg_unique(0, std::mem::align_of::<T>(), 0, 0);
+        }
+        cons(x0, xs0) => {
+            mul_size_aligned::<T>(xs0);
+            size_align::<T>();
+            std::alloc::Layout_inv(std::alloc::Layout::new::<T>());
+            let a = std::mem::align_of::<T>();
+            let size = std::mem::size_of::<T>();
+            let k = length(xs0);
+            div_rem_nonneg(k * size, a);
+            div_rem_nonneg(size, a);
+            assert length(xs) * size == k * size + size;
+            div_rem_nonneg_unique(k * size + size, a, (k * size) / a + size / a, 0);
+        }
+    }
+}
+
+// An aligned pointer moved by whole elements stays aligned (a size is a multiple of the alignment).
+lem ptr_add_aligned<T>(p: *T, n: usize)
+    req p as usize % std::mem::align_of::<T>() == 0 &*& 0 <= n &*& 0 <= p as usize;
+    ens (p + n) as usize % std::mem::align_of::<T>() == 0;
+{
+    std::alloc::Layout_inv(std::alloc::Layout::new::<T>());
+    let a = std::mem::align_of::<T>();
+    let size = std::mem::size_of::<T>();
+    mul_size_aligned::<T>(repeat(nat_of_int(n), 0));
+    div_rem_nonneg(p as usize, a);
+    div_rem_nonneg(n * size, a);
+    assert (p + n) as usize == p as usize + n * size;
+    div_rem_nonneg_unique(p as usize + n * size, a, p as usize / a + (n * size) / a, 0);
+}
+
+// A length that fits in isize::MAX bytes fits a slice.
+lem le_MAX_SLICE_LEN<T>(n: usize)
+    req 0 <= n &*& n <= usize::MAX &*& std::mem::size_of::<T>() == 0 || n * std::mem::size_of::<T>() <= isize::MAX;
+    ens n <= std::mem::MAX_SLICE_LEN::<T>();
+{
+    std::mem::MAX_SLICE_LEN_def::<T>();
+    std::alloc::Layout_inv(std::alloc::Layout::new::<T>());
+    let size = std::mem::size_of::<T>();
+    if size != 0 {
+        div_rem_nonneg(isize::MAX, size);
+        let q = isize::MAX / size;
+        if n > q {
+            mul_mono_l(q + 1, n, size);
+            assert (q + 1) * size == q * size + size;
+            assert false;
+        }
+    }
+}
+
+lem init_ref_Vec<T, A>(p: *Vec<T, A>)
+    req type_interp::<T>() &*& type_interp::<A>() &*& atomic_mask(Nlft) &*& ref_init_perm(p, ?x) &*& [_]Vec_share::<T, A>(?k, ?t, x) &*& [?q]lifetime_token(k);
+    ens type_interp::<T>() &*& type_interp::<A>() &*& atomic_mask(Nlft) &*& [q]lifetime_token(k) &*& [_]Vec_share::<T, A>(k, t, p) &*& [_]frac_borrow(k, ref_initialized_(p));
+{
+    open Vec_share::<T, A>(k, t, x);
+    init_ref_Vec_m::<T, A>(p);
+    close Vec_share::<T, A>(k, t, p);
+    leak Vec_share::<T, A>(k, t, p);
+}
+
+lem Vec_share_upcast<T0, T1, A0, A1>(k: lifetime_t, t: thread_id_t, l: *Vec<T0, A0>)
+    req type_interp::<T0>() &*& type_interp::<T1>() &*& type_interp::<A0>() &*& type_interp::<A1>() &*& [_]Vec_share::<T0, A0>(k, t, l) &*& is_subtype_of::<T0, T1>() == true &*& is_subtype_of::<A0, A1>() == true &*& is_subtype_of::<Vec<T0, A0>, Vec<T1, A1>>() == true;
+    ens type_interp::<T0>() &*& type_interp::<T1>() &*& type_interp::<A0>() &*& type_interp::<A1>() &*& [_]Vec_share::<T1, A1>(k, t, l as *Vec<T1, A1>);
+{
+    open Vec_share::<T0, A0>(k, t, l);
+    open Vec_share_::<T0, A0>(k, t, l, ?alloc_id, ?ptr, ?capacity, ?length);
+    let l1 = l as *Vec<T1, A1>;
+    Vec_fields_upcast::<T0, T1, A0, A1>(l);
+    raw_vec::RawVec_subtype::<T0, T1, A0, A1>();
+    raw_vec::RawVec_share__upcast::<T0, T1, A0, A1>(k, t, &(*l).buf);
+    produce_lem_ptr_chunk implies_frac(Vec_frac_borrow_content::<T0, A0>(l, length), Vec_frac_borrow_content::<T1, A1>(l1, length))() {
+        open [?f]Vec_frac_borrow_content::<T0, A0>(l, length)();
+        Vec_padding_upcast::<T0, T1, A0, A1>(l);
+        open [f]Vec_len::<T0, A0>(l, length);
+        close [f]Vec_len::<T1, A1>(l1, length);
+        close [f]Vec_frac_borrow_content::<T1, A1>(l1, length)();
+    } {
+        produce_lem_ptr_chunk implies_frac(Vec_frac_borrow_content::<T1, A1>(l1, length), Vec_frac_borrow_content::<T0, A0>(l, length))() {
+            open [?f]Vec_frac_borrow_content::<T1, A1>(l1, length)();
+            Vec_padding_downcast::<T0, T1, A0, A1>(l);
+            open [f]Vec_len::<T1, A1>(l1, length);
+            close [f]Vec_len::<T0, A0>(l, length);
+            close [f]Vec_frac_borrow_content::<T0, A0>(l, length)();
+        } {
+            frac_borrow_implies(k, Vec_frac_borrow_content::<T0, A0>(l, length), Vec_frac_borrow_content::<T1, A1>(l1, length));
+        }
+    }
+    close Vec_share_::<T1, A1>(k, t, l1, alloc_id, ptr as *T1, capacity, length);
+    leak Vec_share_::<T1, A1>(k, t, l1, alloc_id, ptr as *T1, capacity, length);
+    close Vec_share::<T1, A1>(k, t, l1);
+    leak Vec_share::<T1, A1>(k, t, l1);
+}
+
 @*/
 
 /*@
@@ -2141,10 +2539,27 @@ impl<T, A: Allocator> Vec<T, A> {
     #[inline]
     #[lint::as_ptr]
     #[lint::never_returns_null_ptr]
-    pub const fn as_ptr(&self) -> *const T {
+    pub const fn as_ptr(&self) -> *const T
+    //@ req [_]Vec_share_::<T, A>(?k, ?t, self, ?alloc_id, ?ptr, ?capacity, ?length) &*& [?q]lifetime_token(k);
+    //@ ens [q]lifetime_token(k) &*& result == ptr;
+    /*@
+    safety_proof {
+        open <Vec<T, A>>.share(?k, _t, self);
+        let result = call();
+    }
+    @*/
+    {
         // We shadow the slice method of the same name to avoid going through
         // `deref`, which creates an intermediate reference.
-        self.buf.ptr()
+        //@ open Vec_share_::<T, A>(k, t, self, alloc_id, ptr, capacity, length);
+        //@ let buf_ref = precreate_ref(&(*self).buf);
+        //@ raw_vec::init_ref_RawVec_(buf_ref);
+        //@ open_frac_borrow(k, ref_initialized_(buf_ref), q/2);
+        //@ open [?f]ref_initialized_::<raw_vec::RawVec<T, A>>(buf_ref)();
+        let r = self.buf.ptr();
+        //@ close [f]ref_initialized_::<raw_vec::RawVec<T, A>>(buf_ref)();
+        //@ close_frac_borrow(f, ref_initialized_(buf_ref));
+        r
     }
 
     /// Returns a raw mutable pointer to the vector's buffer, or a dangling
@@ -2473,15 +2888,56 @@ impl<T, A: Allocator> Vec<T, A> {
     /// ```
     #[inline]
     #[stable(feature = "rust1", since = "1.0.0")]
-    pub fn swap_remove(&mut self, index: usize) -> T {
+    pub fn swap_remove(&mut self, index: usize) -> T
+    /*@
+    req thread_token(?t) &*& t == currentThread &*&
+        *self |-> ?self0 &*& Vec::<T, A>(t, self0, ?alloc_id, ?ptr, ?capacity, ?length) &*&
+        array_at_lft(alloc_id.lft, ptr, length, ?vs) &*& foreach(vs, own(t)) &*&
+        array_at_lft_(alloc_id.lft, ptr + length, capacity - length, _) &*&
+        if index >= length {
+            ens false // panics
+        } else {
+            // The element at index is returned, owned; the last element takes its place.
+            ens thread_token(t) &*& *self |-> ?self1 &*& Vec::<T, A>(t, self1, alloc_id, ptr, capacity, length - 1) &*&
+                array_at_lft(alloc_id.lft, ptr, length - 1, ?vs1) &*& foreach(vs1, own(t)) &*&
+                array_at_lft_(alloc_id.lft, ptr + (length - 1), capacity - (length - 1), _) &*&
+                <T>.own(t, result) &*& result == nth(index, vs) &*&
+                vs1 == if index == length - 1 { take(length - 1, vs) } else {
+                    append(take(index, take(length - 1, vs)), cons(nth(length - 1, vs), drop(index + 1, take(length - 1, vs))))
+                }
+        };
+    @*/
+    //@ ens true;
+    /*@
+    safety_proof {
+        open <Vec<T, A>>.own(_t, ?self0);
+        let result = call();
+        assert Vec(_, ?self1, _, _, _, _);
+        close <Vec<T, A>>.own(_t, self1);
+    }
+    @*/
+    {
         #[cold]
         #[cfg_attr(not(panic = "immediate-abort"), inline(never))]
         #[optimize(size)]
-        fn assert_failed(index: usize, len: usize) -> ! {
+        fn assert_failed(index: usize, len: usize) -> !
+        //@ req thread_token(?t);
+        //@ ens false;
+        // TRUSTED: the body is one `panic!` with formatted arguments, which this VeriFast cannot translate
+        // (no std::fmt::rt::Argument). It does not return.
+        //@ assume_correct
+        {
             panic!("swap_remove index (is {index}) should be < len (is {len})");
         }
 
+        //@ Vec_inv_bytes::<T, A>();
+        //@ open Vec(t, self0, alloc_id, ptr, capacity, length);
+        //@ close Vec(t, self0, alloc_id, ptr, capacity, length);
+        //@ le_MAX_SLICE_LEN::<T>(length);
+        //@ let self_ref = precreate_ref(self);
+        //@ init_ref_readonly(self_ref, 1/2);
         let len = self.len();
+        //@ end_ref_readonly(self_ref);
         if index >= len {
             assert_failed(index, len);
         }
@@ -2490,10 +2946,76 @@ impl<T, A: Allocator> Vec<T, A> {
             // We replace self[index] with the last element. Note that if the
             // bounds check above succeeds there must be a last element (which
             // can be self[index] itself).
+            // The last element: split off at len - 1. Then the element at index, from the rest (unless it is the last one).
+            //@ array_at_lft_split(ptr, len - 1);
+            //@ foreach_split(vs, own(t), len - 1);
+            //@ drop_n_plus_one(len - 1, vs);
+            //@ open array_at_lft(_, ptr + (len - 1), 1, _);
+            //@ open array_at_lft(_, ptr + len, 0, _);
+            //@ open foreach(drop(len - 1, vs), own(t));
+            //@ open foreach(drop(len, vs), own(t));
+            //@ let vs0 = take(len - 1, vs);
+            /*@
+            if index < len - 1 {
+                open points_to_at_lft(_, ptr + (len - 1), _);
+                to_u8s__at_lft(ptr + (len - 1));
+                array_at_lft_split(ptr, index);
+                foreach_split(vs0, own(t), index);
+                drop_n_plus_one(index, vs0);
+                open array_at_lft(_, ptr + index, len - 1 - index, _);
+                open foreach(drop(index, vs0), own(t));
+            }
+            @*/
+            //@ lifetime_inclusion_trans(func_lft, lft_of_type::<A>(), alloc_id.lft);
+            //@ let q = lifetime_token_trade(func_lft, 1/2, alloc_id.lft);
+            //@ open_points_to_at_lft(ptr + index, q/2);
+            //@ points_to_limits(ptr + index);
+            //@ let k = begin_lifetime();
+            //@ share_Vec(k, self);
+            //@ let self_ref2 = precreate_ref(self);
+            //@ init_ref_Vec_(self_ref2);
+            //@ open_frac_borrow(k, ref_initialized_(self_ref2), 1/2);
+            //@ open [?fr]ref_initialized_::<Vec<T, A>>(self_ref2)();
             let value = ptr::read(self.as_ptr().add(index));
+            //@ close [fr]ref_initialized_::<Vec<T, A>>(self_ref2)();
+            //@ close_frac_borrow(fr, ref_initialized_(self_ref2));
+            //@ end_lifetime(k);
+            //@ end_share_Vec(self);
             let base_ptr = self.as_mut_ptr();
+            //@ to_u8s_(ptr + index);
+            /*@
+            if index == len - 1 {
+                close exists::<option<isize>>(some(0));
+            } else {
+                open_array_at_lft_((ptr + (len - 1)) as *u8, q/2);
+                close exists::<option<isize>>(none);
+            }
+            @*/
             ptr::copy(base_ptr.add(len - 1), base_ptr.add(index), 1);
+            /*@
+            if index == len - 1 {
+                from_u8s_(ptr + index);
+                close_points_to_at_lft(ptr + index);
+                open points_to_at_lft(_, ptr + index, _);
+                close array_at_lft_(alloc_id.lft, ptr + index, capacity - index, _);
+            } else {
+                close_points_to_at_lft_token_to_close_u8s_at_lft_token(ptr + index);
+                close_array_at_lft_((ptr + index) as *u8);
+                close_array_at_lft_((ptr + (len - 1)) as *u8);
+                let w = nth(len - 1, vs);
+                let mid = drop(index + 1, vs0);
+                from_u8s__at_lft(ptr + index);
+                close points_to_at_lft(alloc_id.lft, ptr + index, w);
+                array_at_lft_put(ptr, index);
+                close foreach(cons(w, mid), own(t));
+                foreach_append(take(index, vs0), cons(w, mid));
+                from_u8s__at_lft(ptr + (len - 1));
+                close array_at_lft_(alloc_id.lft, ptr + (len - 1), capacity - (len - 1), _);
+            }
+            @*/
+            //@ lifetime_token_trade_back(q, alloc_id.lft);
             self.set_len(len - 1);
+            //@ open own::<T>(t)(value);
             value
         }
     }
@@ -2619,18 +3141,59 @@ impl<T, A: Allocator> Vec<T, A> {
     #[stable(feature = "rust1", since = "1.0.0")]
     #[track_caller]
     #[rustc_confusables("delete", "take")]
-    pub fn remove(&mut self, index: usize) -> T {
+    pub fn remove(&mut self, index: usize) -> T
+    /*@
+    req thread_token(?t) &*& t == currentThread &*&
+        *self |-> ?self0 &*& Vec::<T, A>(t, self0, ?alloc_id, ?buf, ?capacity, ?length) &*&
+        array_at_lft(alloc_id.lft, buf, length, ?vs) &*& foreach(vs, own(t)) &*&
+        array_at_lft_(alloc_id.lft, buf + length, capacity - length, _) &*&
+        if index >= length {
+            ens false // panics
+        } else {
+            // The element at index is returned, owned; the ones after it move down by one.
+            ens thread_token(t) &*& *self |-> ?self1 &*& Vec::<T, A>(t, self1, alloc_id, buf, capacity, length - 1) &*&
+                array_at_lft(alloc_id.lft, buf, length - 1, append(take(index, vs), drop(index + 1, vs))) &*&
+                foreach(append(take(index, vs), drop(index + 1, vs)), own(t)) &*&
+                array_at_lft_(alloc_id.lft, buf + (length - 1), capacity - (length - 1), _) &*&
+                result == nth(index, vs) &*& <T>.own(t, result)
+        };
+    @*/
+    //@ ens true;
+    /*@
+    safety_proof {
+        open <Vec<T, A>>.own(_t, ?self0);
+        let result = call();
+        assert Vec(_, ?self1, _, _, _, _);
+        close <Vec<T, A>>.own(_t, self1);
+    }
+    @*/
+    {
         #[cold]
         #[cfg_attr(not(panic = "immediate-abort"), inline(never))]
         #[track_caller]
         #[optimize(size)]
-        fn assert_failed(index: usize, len: usize) -> ! {
+        fn assert_failed(index: usize, len: usize) -> !
+        //@ req thread_token(?t);
+        //@ ens false;
+        // TRUSTED: the body is one `panic!` with formatted arguments, which this VeriFast cannot translate
+        // (no std::fmt::rt::Argument). It does not return.
+        //@ assume_correct
+        {
             panic!("removal index (is {index}) should be < len (is {len})");
         }
 
         match self.try_remove(index) {
             Some(elem) => elem,
-            None => assert_failed(index, self.len()),
+            None => {
+                //@ Vec_inv_bytes::<T, A>();
+                //@ assert Vec::<T, A>(t, ?self1, alloc_id, buf, capacity, length);
+                //@ open Vec(t, self1, alloc_id, buf, capacity, length);
+                //@ close Vec(t, self1, alloc_id, buf, capacity, length);
+                //@ le_MAX_SLICE_LEN::<T>(length);
+                //@ let self_ref = precreate_ref(self);
+                //@ init_ref_readonly(self_ref, 1/2);
+                assert_failed(index, self.len())
+            }
         }
     }
 
@@ -2654,8 +3217,47 @@ impl<T, A: Allocator> Vec<T, A> {
     /// ```
     #[stable(feature = "vec_try_remove", since = "1.101.0")]
     #[rustc_confusables("delete", "take", "remove")]
-    pub fn try_remove(&mut self, index: usize) -> Option<T> {
+    pub fn try_remove(&mut self, index: usize) -> Option<T>
+    /*@
+    req thread_token(?t) &*& t == currentThread &*&
+        *self |-> ?self0 &*& Vec::<T, A>(t, self0, ?alloc_id, ?buf, ?capacity, ?length) &*&
+        array_at_lft(alloc_id.lft, buf, length, ?vs) &*& foreach(vs, own(t)) &*&
+        array_at_lft_(alloc_id.lft, buf + length, capacity - length, _);
+    @*/
+    /*@
+    ens thread_token(t) &*& *self |-> ?self1 &*&
+        if index >= length {
+            Vec::<T, A>(t, self1, alloc_id, buf, capacity, length) &*&
+            array_at_lft(alloc_id.lft, buf, length, vs) &*& foreach(vs, own(t)) &*&
+            array_at_lft_(alloc_id.lft, buf + length, capacity - length, _) &*&
+            result == std::option::Option::None
+        } else {
+            // The element at index is returned, owned; the ones after it move down by one.
+            Vec::<T, A>(t, self1, alloc_id, buf, capacity, length - 1) &*&
+            array_at_lft(alloc_id.lft, buf, length - 1, append(take(index, vs), drop(index + 1, vs))) &*&
+            foreach(append(take(index, vs), drop(index + 1, vs)), own(t)) &*&
+            array_at_lft_(alloc_id.lft, buf + (length - 1), capacity - (length - 1), _) &*&
+            result == std::option::Option::Some(nth(index, vs)) &*& <T>.own(t, nth(index, vs))
+        };
+    @*/
+    /*@
+    safety_proof {
+        open <Vec<T, A>>.own(_t, ?self0);
+        let result = call();
+        assert Vec(_, ?self1, _, _, _, _);
+        close <Vec<T, A>>.own(_t, self1);
+        close std::option::Option_own::<T>(_t, result);
+    }
+    @*/
+    {
+        //@ Vec_inv_bytes::<T, A>();
+        //@ open Vec(t, self0, alloc_id, buf, capacity, length);
+        //@ close Vec(t, self0, alloc_id, buf, capacity, length);
+        //@ le_MAX_SLICE_LEN::<T>(length);
+        //@ let self_ref = precreate_ref(self);
+        //@ init_ref_readonly(self_ref, 1/2);
         let len = self.len();
+        //@ end_ref_readonly(self_ref);
         if index >= len {
             return None;
         }
@@ -2665,16 +3267,70 @@ impl<T, A: Allocator> Vec<T, A> {
         unsafe {
             {
                 // the place we are taking from.
+                //@ array_at_lft_split(buf, index);
                 let ptr = self.as_mut_ptr().add(index);
+                //@ let p = ptr;
+                //@ let count = len - index - 1;
+                //@ let size = std::mem::size_of::<T>();
+                // The element at index, and the `count` ones after it, as bytes.
+                //@ assert p == buf + index;
+                //@ foreach_split(vs, own(t), index);
+                //@ drop_n_plus_one(index, vs);
+                //@ open array_at_lft(_, p, len - index, _);
+                //@ open foreach(drop(index, vs), own(t));
+                //@ let rest = drop(index + 1, vs);
+                //@ lifetime_inclusion_trans(func_lft, lft_of_type::<A>(), alloc_id.lft);
+                //@ let q = lifetime_token_trade(func_lft, 1/2, alloc_id.lft);
+                //@ open_points_to_at_lft(p, q/2);
                 // copy it out, unsafely having a copy of the value on
                 // the stack and in the vector at the same time.
                 ret = ptr::read(ptr);
+                //@ close_points_to_at_lft(p);
+                //@ open points_to_at_lft(_, p, _);
+                //@ to_u8s__at_lft(p);
+                //@ assert array_at_lft_(_, p as *u8, size, ?vb);
+                //@ array_at_lft_to_array_at_lft_(p + 1);
+                //@ array_at_lft__to_u8s_at_lft_(p + 1, count);
+                //@ assert array_at_lft_(_, (p + 1) as *u8, count * size, ?bs);
+                //@ array_at_lft__join(p as *u8);
+                //@ open_array_at_lft_(p as *u8, q/2);
+                //@ array__split(p as *u8, size);
+                //@ ptr_add_aligned(p, 1);
+                //@ ptr_add_aligned(p, count);
+                /*@
+                if count == 0 {
+                    array__split(p as *u8, 0);
+                    close exists::<option<isize>>(none);
+                } else {
+                    close exists::<option<isize>>(some(-1));
+                }
+                @*/
 
                 // Shift everything down to fill in that spot.
                 ptr::copy(ptr.add(1), ptr, len - index - 1);
+                /*@
+                if count == 0 {
+                    array__join(p as *u8);
+                    array__join(p as *u8);
+                } else {
+                    array__join(p as *u8);
+                }
+                @*/
+                //@ close_array_at_lft_(p as *u8);
+                //@ array_at_lft__split(p as *u8, count * size);
+                //@ drop_append(size, vb, bs);
+                //@ take_append_l(count * size, bs, drop((count - 1) * size, bs));
+                //@ u8s_at_lft__to_array_at_lft_(p, count);
+                //@ array_at_lft__to_array_at_lft(p, rest);
+                //@ u8s_at_lft__to_array_at_lft_(p + count, 1);
+                //@ array_at_lft__join(p + count);
+                //@ array_at_lft_join2(buf, p, take(index, vs), rest);
+                //@ foreach_append(take(index, vs), rest);
+                //@ lifetime_token_trade_back(q, alloc_id.lft);
             }
             self.set_len(len - 1);
         }
+        //@ open own::<T>(t)(ret);
         Some(ret)
     }
 
@@ -3457,7 +4113,23 @@ impl<T, A: Allocator> Vec<T, A> {
     #[stable(feature = "rust1", since = "1.0.0")]
     #[rustc_const_stable(feature = "const_vec_string_slice", since = "1.87.0")]
     #[rustc_confusables("length", "size")]
-    pub const fn len(&self) -> usize {
+    pub const fn len(&self) -> usize
+    //@ req [?f](*self).len |-> ?length &*& length <= std::mem::MAX_SLICE_LEN::<T>();
+    //@ ens [f](*self).len |-> length &*& result == length;
+    /*@
+    safety_proof {
+        open <Vec<T, A>>.share(?k, _t, self);
+        Vec_share__inv::<T, A>();
+        open Vec_share_::<T, A>(k, _t, self, ?alloc_id, ?ptr, ?capacity, ?length);
+        assert [?q]lifetime_token(k);
+        let fb = open_frac_borrow(k, Vec_frac_borrow_content::<T, A>(self, length), q);
+        open [fb]Vec_frac_borrow_content::<T, A>(self, length)();
+        let result = call();
+        close [fb]Vec_frac_borrow_content::<T, A>(self, length)();
+        close_frac_borrow(fb, Vec_frac_borrow_content::<T, A>(self, length));
+    }
+    @*/
+    {
         let len = self.len;
 
         // SAFETY: The maximum capacity of `Vec<T>` is `isize::MAX` bytes, so the maximum value can
