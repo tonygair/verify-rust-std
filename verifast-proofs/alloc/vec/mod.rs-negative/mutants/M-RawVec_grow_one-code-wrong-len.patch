@@ -1,0 +1,10 @@
+Mutant: M-RawVec_grow_one-code-wrong-len
+Breaks: RawVec::grow_one asks for room for one element after length 0 instead of after the capacity, and drops the error.
+Function: raw_vec::RawVec::<T, A>::grow_one
+Refused-by: verifast
+
+--- a/raw_vec/mod.rs
++++ b/raw_vec/mod.rs
+@@ -1339 +1339 @@
+-        unsafe { self.inner.grow_one(T::LAYOUT) }
++        unsafe { let _ = self.inner.grow_amortized(0, 1, T::LAYOUT); }

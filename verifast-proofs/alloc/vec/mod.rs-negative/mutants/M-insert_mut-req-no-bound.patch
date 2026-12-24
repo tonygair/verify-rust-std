@@ -1,0 +1,10 @@
+Mutant: M-insert_mut-req-no-bound
+Breaks: insert_mut's precondition drops the bound A: 'a, so the element, held until the allocator's lifetime, cannot be lent for 'a.
+Function: vec::Vec::<T, A>::insert_mut
+Refused-by: verifast
+
+--- a/vec/mod.rs
++++ b/vec/mod.rs
+@@ -3259 +3259 @@
+-        lifetime_inclusion(k, lft_of_type::<A>()) == true &*&
++        true &*&

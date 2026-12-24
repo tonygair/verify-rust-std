@@ -1,8 +1,8 @@
 name: VeriFast Challenge 23
 
 # The proof of Challenge 23 needs a VeriFast that is not yet released (see verifast-proofs/alloc/vec/mod.rs/README.md):
-# github.com/tonygair/verifast, branch vec-share-2026-12-23, commit 201b7e59b3b7ee337339d28f304d94ce799e14f1 (Git tree
-# 3b2ded08a621f7757dcd6db1d215d41bb91a5f4c), pinned in build-verifast.sh. So it has a workflow of its own, which builds
+# github.com/tonygair/verifast, branch ch23-insert-vf-2026-12-23, commit 00f7be95d1424ab250905bdcd5ee1d0366a31951 (Git
+# tree 15edd5a4f1a5da56b713921eeaa32e7ef4e17a57), pinned in build-verifast.sh. So it has a workflow of its own, which builds
 # that VeriFast from source. Once a VeriFast release has the changes, the proof can be called from
 # check-verifast-proofs.sh, and this file and build-verifast.sh can go.
 
@@ -43,7 +43,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Build VeriFast (tonygair/verifast 201b7e59, vec-share-2026-12-23)
+      - name: Build VeriFast (tonygair/verifast 00f7be95, ch23-insert-vf-2026-12-23)
         run: bash build-verifast.sh "$RUNNER_TEMP/verifast"
 
       - name: Check the proof

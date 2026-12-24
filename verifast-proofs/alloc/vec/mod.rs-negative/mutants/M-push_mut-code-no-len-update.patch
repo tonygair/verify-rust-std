@@ -1,0 +1,10 @@
+Mutant: M-push_mut-code-no-len-update
+Breaks: push_mut writes the element but does not count it in the length.
+Function: vec::Vec::<T, A>::push_mut
+Refused-by: verifast
+
+--- a/vec/mod.rs
++++ b/vec/mod.rs
+@@ -1688 +1688 @@
+-            self.len = len + 1;
++            self.len = len;

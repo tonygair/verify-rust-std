@@ -1,0 +1,10 @@
+Mutant: M-insert_mut-code-set-len-old
+Breaks: insert_mut inserts the element but keeps the old length.
+Function: vec::Vec::<T, A>::insert_mut
+Refused-by: verifast
+
+--- a/vec/mod.rs
++++ b/vec/mod.rs
+@@ -3410 +3410 @@
+-            self.set_len(len + 1);
++            self.set_len(len);

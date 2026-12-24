@@ -1,0 +1,10 @@
+Mutant: M-insert_mut-code-shift-one-fewer
+Breaks: insert_mut shifts one element fewer than there are after index, so the last one is lost.
+Function: vec::Vec::<T, A>::insert_mut
+Refused-by: verifast
+
+--- a/vec/mod.rs
++++ b/vec/mod.rs
+@@ -3370 +3370 @@
+-                    ptr::copy(p, p.add(1), len - index);
++                    ptr::copy(p, p.add(1), len - index - 1);

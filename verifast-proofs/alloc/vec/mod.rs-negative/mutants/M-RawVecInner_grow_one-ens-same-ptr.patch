@@ -1,0 +1,10 @@
+Mutant: M-RawVecInner_grow_one-ens-same-ptr
+Breaks: The postcondition of RawVecInner::grow_one says the buffer does not move (grow may move it).
+Function: raw_vec::RawVecInner::<A>::grow_one
+Refused-by: verifast
+
+--- a/raw_vec/mod.rs
++++ b/raw_vec/mod.rs
+@@ -2161 +2161 @@
+-        capacity0 < capacity1;
++        capacity0 < capacity1 &*& ptr1 == ptr0;

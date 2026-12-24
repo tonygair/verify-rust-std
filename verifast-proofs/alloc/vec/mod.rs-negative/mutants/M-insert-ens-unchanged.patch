@@ -1,0 +1,10 @@
+Mutant: M-insert-ens-unchanged
+Breaks: The postcondition of insert says the vector is unchanged.
+Function: vec::Vec::<T, A>::insert
+Refused-by: verifast
+
+--- a/vec/mod.rs
++++ b/vec/mod.rs
+@@ -3203 +3203 @@
+-    //@ ens thread_token(t) &*& *self |-> ?self1 &*& <Vec<T, A>>.own(t, self1);
++    //@ ens thread_token(t) &*& *self |-> self0 &*& <Vec<T, A>>.own(t, self0);

@@ -33,7 +33,7 @@ rustup run "$TOOLCHAIN" rustc --crate-type proc-macro --out-dir "$TMP" safety-st
 SAFETY=$(ls "$TMP"/libsafety.*)
 
 OPTIONS="-skip_specless_fns -ignore_unwind_paths -allow_assume -allow_dead_code"
-STATEMENTS=2470
+STATEMENTS=2801
 # Debug assertions on only: RawVec's proof (raw_vec/mod.rs, from VeriFast's tests) takes a fact in the postcondition of
 # layout_array from a `debug_assert!`, so it is refused with debug assertions off. See README.md.
 for DEBUG in on; do

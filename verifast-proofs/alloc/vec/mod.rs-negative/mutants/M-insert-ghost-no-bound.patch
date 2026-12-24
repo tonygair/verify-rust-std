@@ -1,0 +1,10 @@
+Mutant: M-insert-ghost-no-bound
+Breaks: insert does not show that A outlives the lifetime it lends the vector for; insert_mut's precondition asks for it.
+Function: vec::Vec::<T, A>::insert
+Refused-by: verifast
+
+--- a/vec/mod.rs
++++ b/vec/mod.rs
+@@ -3211 +3211 @@
+-        //@ lifetime_inclusion_trans(k, func_lft, lft_of_type::<A>());
++        // (the bound is not shown)

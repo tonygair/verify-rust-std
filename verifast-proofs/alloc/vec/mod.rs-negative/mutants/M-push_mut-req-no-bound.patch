@@ -1,0 +1,10 @@
+Mutant: M-push_mut-req-no-bound
+Breaks: push_mut's precondition drops the bound A: 'a, so the element, held until the allocator's lifetime, cannot be lent for 'a.
+Function: vec::Vec::<T, A>::push_mut
+Refused-by: verifast
+
+--- a/vec/mod.rs
++++ b/vec/mod.rs
+@@ -1627 +1627 @@
+-        lifetime_inclusion(k, lft_of_type::<A>()) == true &*&
++        true &*&

@@ -900,6 +900,50 @@ lem array_at_lft_join2<T>(p: *T, p1: *T, vs1: list<T>, vs2: list<T>)
     array_at_lft_join(p);
 }
 
+// The first n elements of a run whose values are known are initialised. By induction on the elements, so that no two
+// runs are at the same address when T has size 0 (array_at_lft__split then array_at_lft__to_array_at_lft can take the
+// wrong run).
+lem array_at_lft__prefix<T>(p: *T, n: usize, vs: list<T>)
+    req array_at_lft_(?k, p, ?m, ?xs) &*& 0 <= n &*& n <= m &*& take(n, xs) == map(some, vs);
+    ens array_at_lft(k, p, n, vs) &*& array_at_lft_(k, p + n, m - n, drop(n, xs));
+{
+    if n == 0 {
+        match vs { nil => {} cons(v0, vs0) => {} }
+        close array_at_lft(k, p, 0, nil);
+    } else {
+        open array_at_lft_(k, p, m, xs);
+        match vs {
+            nil => {}
+            cons(v, vs0) => {
+                array_at_lft__prefix(p + 1, n - 1, vs0);
+                close array_at_lft(k, p, n, vs);
+            }
+        }
+    }
+}
+
+// The first i elements stay as they are; the others become bytes. By induction, as array_at_lft__prefix (when index is
+// 0, or T has size 0, the two runs of array_at_lft_split would be at the same address).
+lem array_at_lft_split_bytes<T>(p: *T, i: usize)
+    req array_at_lft(?k, p, ?n, ?vs) &*& 0 <= i &*& i <= n;
+    ens array_at_lft(k, p, i, take(i, vs)) &*&
+        array_at_lft_(k, (p + i) as *u8, (n - i) * std::mem::size_of::<T>(), ?bs) &*&
+        vals__of_u8s_::<T>(bs, n - i) == map(some, drop(i, vs)) &*&
+        (n - i == 0 || (p + i) as usize % std::mem::align_of::<T>() == 0);
+{
+    if i == 0 {
+        assert array_at_lft(k, p, n, vs);
+        array_at_lft_to_array_at_lft_(p);
+        array_at_lft__to_u8s_at_lft_(p, n);
+        close array_at_lft(k, p, 0, nil);
+    } else {
+        open array_at_lft(k, p, n, vs);
+        assert points_to_at_lft(k, p, ?v) &*& array_at_lft(k, p + 1, n - 1, ?vs0);
+        array_at_lft_split_bytes(p + 1, i - 1);
+        close array_at_lft(k, p, i, cons(v, take(i - 1, vs0)));
+    }
+}
+
 // length(xs) elements take a multiple of the alignment (induction on xs).
 lem mul_size_aligned<T>(xs: list<i32>)
     req true;
@@ -1520,8 +1564,30 @@ const impl<T, A: [const] Allocator + [const] Destruct> Vec<T, A> {
     #[inline]
     #[stable(feature = "rust1", since = "1.0.0")]
     #[rustc_confusables("push_back", "put", "append")]
-    pub fn push(&mut self, value: T) {
+    pub fn push(&mut self, value: T)
+    //@ req thread_token(?t) &*& t == currentThread &*& *self |-> ?self0 &*& <Vec<T, A>>.own(t, self0) &*& <T>.own(t, value);
+    //@ ens thread_token(t) &*& *self |-> ?self1 &*& <Vec<T, A>>.own(t, self1);
+    {
+        // push_mut borrows the vector for a lifetime k that ends before this fn returns; k is also within func_lft, so
+        // that A outlives it (push_mut asks for that, as `&'a mut Vec<T, A>` implies it).
+        //@ let k0 = begin_lifetime();
+        //@ let k = lifetime_intersection(k0, func_lft);
+        //@ close_lifetime_intersection_token(1/2, k0, func_lft);
+        //@ lifetime_intersection_symm(k0, func_lft);
+        //@ lifetime_inclusion_intersection(func_lft, k0);
+        //@ lifetime_inclusion_trans(k, func_lft, lft_of_type::<A>());
+        //@ open_points_to(self);
+        //@ close_points_to(&(*self).buf);
+        //@ close <Vec<T, A>>.full_borrow_content(t, self)();
+        //@ borrow(k, <Vec<T, A>>.full_borrow_content(t, self));
         let _ = self.push_mut(value);
+        // The new element's borrow is dropped with the result.
+        //@ leak full_borrow(k, _);
+        //@ open_lifetime_intersection_token(1/2, k0, func_lft);
+        //@ end_lifetime(k0);
+        //@ close_lifetime_intersection_dead_token(k0, func_lft);
+        //@ borrow_end(k, <Vec<T, A>>.full_borrow_content(t, self));
+        //@ open <Vec<T, A>>.full_borrow_content(t, self)();
     }
 
     /// Appends an element to the back of a collection, returning a reference to it.
@@ -1552,19 +1618,106 @@ const impl<T, A: [const] Allocator + [const] Destruct> Vec<T, A> {
     #[inline]
     #[stable(feature = "push_mut", since = "1.95.0")]
     #[must_use = "if you don't need a reference to the value, use `Vec::push` instead"]
-    pub fn push_mut(&mut self, value: T) -> &mut T {
+    pub fn push_mut(&mut self, value: T) -> &mut T
+    // The contract that the type gives (the result borrows the new element for the lifetime of `self`), with the
+    // implied bound `A: 'a` of `&'a mut Vec<T, A>`.
+    /*@
+    req thread_token(?t) &*& t == currentThread &*&
+        full_borrow(?k, <Vec<T, A>>.full_borrow_content(t, self)) &*& [?q]lifetime_token(k) &*&
+        lifetime_inclusion(k, lft_of_type::<A>()) == true &*&
+        <T>.own(t, value);
+    @*/
+    //@ ens thread_token(t) &*& [q]lifetime_token(k) &*& full_borrow(k, <T>.full_borrow_content(t, result));
+    {
+        //@ open_full_borrow_strong_(k, <Vec<T, A>>.full_borrow_content(t, self));
+        //@ open <Vec<T, A>>.full_borrow_content(t, self)();
+        //@ assert *self |-> ?self0;
+        //@ open <Vec<T, A>>.own(t, self0);
+        //@ assert Vec::<T, A>(t, self0, ?alloc_id, ?buf0, ?cap0, ?len0) &*& array_at_lft(_, buf0, len0, ?vs);
+        //@ Vec_inv_bytes::<T, A>();
+        //@ open Vec(t, self0, alloc_id, buf0, cap0, len0);
+        //@ open_points_to(self);
         // Inform codegen that the length does not change across grow_one().
         let len = self.len;
+        //@ let kb = begin_lifetime();
+        //@ close_points_to(&(*self).buf);
+        //@ raw_vec::share_RawVec(kb, &(*self).buf);
+        //@ let buf_ref = precreate_ref(&(*self).buf);
+        //@ raw_vec::init_ref_RawVec_(buf_ref);
+        //@ open_frac_borrow(kb, ref_initialized_(buf_ref), 1/2);
+        //@ open [?fb]ref_initialized_::<raw_vec::RawVec<T, A>>(buf_ref)();
         // This will panic or abort if we would allocate > isize::MAX bytes
         // or if the length increment would overflow for zero-sized types.
         if len == self.buf.capacity() {
+            //@ close [fb]ref_initialized_::<raw_vec::RawVec<T, A>>(buf_ref)();
+            //@ close_frac_borrow(fb, ref_initialized_(buf_ref));
+            //@ end_lifetime(kb);
+            //@ raw_vec::end_share_RawVec(&(*self).buf);
+            //@ open array_at_lft_(_, buf0 + len0, 0, _);
+            //@ array_at_lft_to_array_at_lft_(buf0);
             self.buf.grow_one();
+            //@ assert (*self).buf |-> ?buf1 &*& raw_vec::RawVec(t, buf1, alloc_id, ?ptr1, ?cap1) &*& array_at_lft_(_, ptr1, cap1, ?vs1);
+            //@ array_at_lft__prefix(ptr1, len0, vs);
         }
+        /*@
+        if len0 != cap0 {
+            close [fb]ref_initialized_::<raw_vec::RawVec<T, A>>(buf_ref)();
+            close_frac_borrow(fb, ref_initialized_(buf_ref));
+            end_lifetime(kb);
+            raw_vec::end_share_RawVec(&(*self).buf);
+        }
+        @*/
+        //@ assert (*self).buf |-> ?buf2 &*& raw_vec::RawVec(t, buf2, alloc_id, ?ptr2, ?cap2) &*& array_at_lft_(_, ptr2 + len0, cap2 - len0, _);
+        //@ raw_vec::RawVec_inv2::<T, A>();
+        //@ open_points_to(&(*self).buf);
+        //@ close_points_to(self);
+        //@ close Vec(t, *self, alloc_id, ptr2, cap2, len0);
         // ignore-tidy-undocumented-unsafe
         unsafe {
             let end = self.as_mut_ptr().add(len);
+            //@ open array_at_lft_(alloc_id.lft, end, cap2 - len0, _);
+            //@ lifetime_inclusion_trans(func_lft, lft_of_type::<A>(), alloc_id.lft);
+            //@ let qa = lifetime_token_trade(func_lft, 1/2, alloc_id.lft);
+            //@ open_points_to_at_lft_(end, qa);
             ptr::write(end, value);
+            //@ close_points_to_at_lft(end);
+            //@ lifetime_token_trade_back(qa, alloc_id.lft);
+            //@ assert *self |-> ?self1;
+            //@ open Vec(t, self1, alloc_id, ptr2, cap2, len0);
+            //@ open_points_to(self);
             self.len = len + 1;
+            //@ close_points_to(self);
+            //@ assert *self |-> ?self2;
+            //@ close Vec(t, self2, alloc_id, ptr2, cap2, len0 + 1);
+            /*@
+            {
+                pred Ctx() =
+                    *self |-> self2 &*& Vec(t, self2, alloc_id, ptr2, cap2, len0 + 1) &*&
+                    array_at_lft(alloc_id.lft, ptr2, len0, vs) &*& foreach(vs, own(t)) &*&
+                    array_at_lft_(alloc_id.lft, end + 1, cap2 - len0 - 1, _);
+                produce_lem_ptr_chunk restore_full_borrow_(Ctx, full_borrow_content_at_lft::<T>(alloc_id.lft, t, end), <Vec<T, A>>.full_borrow_content(t, self))() {
+                    open Ctx();
+                    open full_borrow_content_at_lft::<T>(alloc_id.lft, t, end)();
+                    assert points_to_at_lft(_, end, ?v);
+                    close array_at_lft(alloc_id.lft, end + 1, 0, nil);
+                    array_at_lft_put(ptr2, len0);
+                    close foreach(nil, own(t));
+                    close own::<T>(t)(v);
+                    close foreach(cons(v, nil), own(t));
+                    foreach_append(vs, cons(v, nil));
+                    close <Vec<T, A>>.own(t, self2);
+                    open_points_to(self);
+                    close_points_to(&(*self).buf);
+                    close <Vec<T, A>>.full_borrow_content(t, self)();
+                } {
+                    close Ctx();
+                    close full_borrow_content_at_lft::<T>(alloc_id.lft, t, end)();
+                    close_full_borrow_strong_();
+                }
+            }
+            @*/
+            //@ lifetime_inclusion_trans(k, lft_of_type::<A>(), alloc_id.lft);
+            //@ full_borrow_at_lft_to_full_borrow(k, alloc_id.lft, t, end);
             // SAFETY: We just wrote a value to the pointer that will live the lifetime of the reference.
             &mut *end
         }
@@ -3045,8 +3198,29 @@ impl<T, A: Allocator> Vec<T, A> {
     #[cfg(not(no_global_oom_handling))]
     #[stable(feature = "rust1", since = "1.0.0")]
     #[track_caller]
-    pub fn insert(&mut self, index: usize, element: T) {
+    pub fn insert(&mut self, index: usize, element: T)
+    //@ req thread_token(?t) &*& t == currentThread &*& *self |-> ?self0 &*& <Vec<T, A>>.own(t, self0) &*& <T>.own(t, element);
+    //@ ens thread_token(t) &*& *self |-> ?self1 &*& <Vec<T, A>>.own(t, self1);
+    {
+        // As in push: the vector is borrowed for a lifetime within func_lft, so that A outlives it.
+        //@ let k0 = begin_lifetime();
+        //@ let k = lifetime_intersection(k0, func_lft);
+        //@ close_lifetime_intersection_token(1/2, k0, func_lft);
+        //@ lifetime_intersection_symm(k0, func_lft);
+        //@ lifetime_inclusion_intersection(func_lft, k0);
+        //@ lifetime_inclusion_trans(k, func_lft, lft_of_type::<A>());
+        //@ open_points_to(self);
+        //@ close_points_to(&(*self).buf);
+        //@ close <Vec<T, A>>.full_borrow_content(t, self)();
+        //@ borrow(k, <Vec<T, A>>.full_borrow_content(t, self));
         let _ = self.insert_mut(index, element);
+        // The new element's borrow is dropped with the result.
+        //@ leak full_borrow(k, _);
+        //@ open_lifetime_intersection_token(1/2, k0, func_lft);
+        //@ end_lifetime(k0);
+        //@ close_lifetime_intersection_dead_token(k0, func_lft);
+        //@ borrow_end(k, <Vec<T, A>>.full_borrow_content(t, self));
+        //@ open <Vec<T, A>>.full_borrow_content(t, self)();
     }
 
     /// Inserts an element at position `index` within the vector, shifting all
@@ -3076,41 +3250,200 @@ impl<T, A: Allocator> Vec<T, A> {
     #[stable(feature = "push_mut", since = "1.95.0")]
     #[track_caller]
     #[must_use = "if you don't need a reference to the value, use `Vec::insert` instead"]
-    pub fn insert_mut(&mut self, index: usize, element: T) -> &mut T {
+    pub fn insert_mut(&mut self, index: usize, element: T) -> &mut T
+    // The contract that the type gives (the result borrows the new element for the lifetime of `self`), with the
+    // implied bound `A: 'a` of `&'a mut Vec<T, A>`. It panics if index > len.
+    /*@
+    req thread_token(?t) &*& t == currentThread &*&
+        full_borrow(?k, <Vec<T, A>>.full_borrow_content(t, self)) &*& [?q]lifetime_token(k) &*&
+        lifetime_inclusion(k, lft_of_type::<A>()) == true &*&
+        <T>.own(t, element);
+    @*/
+    //@ ens thread_token(t) &*& [q]lifetime_token(k) &*& full_borrow(k, <T>.full_borrow_content(t, result));
+    {
         #[cold]
         #[cfg_attr(not(panic = "immediate-abort"), inline(never))]
         #[track_caller]
         #[optimize(size)]
-        fn assert_failed(index: usize, len: usize) -> ! {
+        fn assert_failed(index: usize, len: usize) -> !
+        //@ req thread_token(?t);
+        //@ ens false;
+        // TRUSTED: the body is one `panic!` with formatted arguments, which this VeriFast cannot translate
+        // (no std::fmt::rt::Argument). It does not return.
+        //@ assume_correct
+        {
             panic!("insertion index (is {index}) should be <= len (is {len})");
         }
 
+        //@ open_full_borrow_strong_(k, <Vec<T, A>>.full_borrow_content(t, self));
+        //@ open <Vec<T, A>>.full_borrow_content(t, self)();
+        //@ assert *self |-> ?self0;
+        //@ open <Vec<T, A>>.own(t, self0);
+        //@ assert Vec::<T, A>(t, self0, ?alloc_id, ?buf0, ?cap0, ?len0) &*& array_at_lft(_, buf0, len0, ?vs);
+        //@ Vec_inv_bytes::<T, A>();
+        //@ open Vec(t, self0, alloc_id, buf0, cap0, len0);
+        //@ close Vec(t, self0, alloc_id, buf0, cap0, len0);
+        //@ le_MAX_SLICE_LEN::<T>(len0);
+        //@ let self_ref = precreate_ref(self);
+        //@ init_ref_readonly(self_ref, 1/2);
         let len = self.len();
+        //@ end_ref_readonly(self_ref);
         if index > len {
             assert_failed(index, len);
         }
 
+        //@ open Vec(t, self0, alloc_id, buf0, cap0, len0);
+        //@ open_points_to(self);
+        //@ let kb = begin_lifetime();
+        //@ close_points_to(&(*self).buf);
+        //@ raw_vec::share_RawVec(kb, &(*self).buf);
+        //@ let buf_ref = precreate_ref(&(*self).buf);
+        //@ raw_vec::init_ref_RawVec_(buf_ref);
+        //@ open_frac_borrow(kb, ref_initialized_(buf_ref), 1/2);
+        //@ open [?fb]ref_initialized_::<raw_vec::RawVec<T, A>>(buf_ref)();
         // space for the new element
         if len == self.buf.capacity() {
+            //@ close [fb]ref_initialized_::<raw_vec::RawVec<T, A>>(buf_ref)();
+            //@ close_frac_borrow(fb, ref_initialized_(buf_ref));
+            //@ end_lifetime(kb);
+            //@ raw_vec::end_share_RawVec(&(*self).buf);
+            //@ open array_at_lft_(_, buf0 + len0, 0, _);
+            //@ array_at_lft_to_array_at_lft_(buf0);
             self.buf.grow_one();
+            //@ assert (*self).buf |-> ?buf1 &*& raw_vec::RawVec(t, buf1, alloc_id, ?ptr1, ?cap1) &*& array_at_lft_(_, ptr1, cap1, ?vs1);
+            //@ array_at_lft__prefix(ptr1, len0, vs);
         }
+        /*@
+        if len0 != cap0 {
+            close [fb]ref_initialized_::<raw_vec::RawVec<T, A>>(buf_ref)();
+            close_frac_borrow(fb, ref_initialized_(buf_ref));
+            end_lifetime(kb);
+            raw_vec::end_share_RawVec(&(*self).buf);
+        }
+        @*/
+        //@ assert (*self).buf |-> ?buf2 &*& raw_vec::RawVec(t, buf2, alloc_id, ?ptr2, ?cap2) &*& array_at_lft_(_, ptr2 + len0, cap2 - len0, _);
+        //@ raw_vec::RawVec_inv2::<T, A>();
+        //@ raw_vec::RawVec_inv::<T, A>();
+        //@ open_points_to(&(*self).buf);
+        //@ close_points_to(self);
+        //@ close Vec(t, *self, alloc_id, ptr2, cap2, len0);
 
         // ignore-tidy-undocumented-unsafe
         unsafe {
             // infallible
             // The spot to put the new value
+            // The elements from index on, as bytes.
+            //@ array_at_lft_split_bytes(ptr2, index);
             let p = self.as_mut_ptr().add(index);
+            //@ let cnt = len0 - index;
+            //@ let size = std::mem::size_of::<T>();
+            //@ let mid = drop(index, vs);
+            //@ assert array_at_lft_(_, p as *u8, cnt * size, ?bs);
+            //@ foreach_split(vs, own(t), index);
+            // The free slot after the elements.
+            //@ open array_at_lft_(alloc_id.lft, ptr2 + len0, cap2 - len0, _);
+            //@ lifetime_inclusion_trans(func_lft, lft_of_type::<A>(), alloc_id.lft);
+            //@ let qa = lifetime_token_trade(func_lft, 1/2, alloc_id.lft);
             {
                 if index < len {
+                    //@ to_u8s__at_lft(p + cnt);
+                    //@ assert array_at_lft_(_, (p + cnt) as *u8, size, ?sb);
+                    //@ ptr_add_aligned(p, 1);
+                    /*@
+                    if size != 0 {
+                        // The cnt elements and the free slot after them in one run of bytes.
+                        array_at_lft__join(p as *u8);
+                        open_array_at_lft_(p as *u8, qa);
+                        array__split(p as *u8, cnt * size);
+                        take_append(cnt * size, bs, sb);
+                    } else {
+                        // No bytes: both runs are empty, at the same address.
+                        match bs { nil => {} cons(b0, bs0) => {} }
+                        match sb { nil => {} cons(s0, sb0) => {} }
+                        open_array_at_lft_(p as *u8, qa/2);
+                        open_array_at_lft_((p + cnt) as *u8, qa/2);
+                    }
+                    @*/
+                    //@ close exists::<option<isize>>(some(1));
                     // Shift everything over to make space. (Duplicating the
                     // `index`th element into two consecutive places.)
                     ptr::copy(p, p.add(1), len - index);
+                    /*@
+                    if size != 0 {
+                        array__join(p as *u8);
+                        close_array_at_lft_(p as *u8);
+                        array_at_lft__split(p as *u8, size);
+                        drop_append(size, take(size, bs), bs);
+                    } else {
+                        close_array_at_lft_(p as *u8);
+                        close_array_at_lft_((p + cnt) as *u8);
+                        assert array_at_lft_::<u8>(_, (p + 1) as *u8, 0, ?x1);
+                        match x1 { nil => {} cons(x10, x11) => {} }
+                        assert (p + 1) as usize == p as usize + size;
+                        assert p as usize == ptr2 as usize + index * size;
+                    }
+                    @*/
+                    //@ u8s_at_lft__to_array_at_lft_(p + 1, cnt);
+                    //@ array_at_lft__to_array_at_lft(p + 1, mid);
+                    //@ u8s_at_lft__to_array_at_lft_(p, 1);
+                    //@ open array_at_lft_(alloc_id.lft, p, 1, _);
+                    //@ open array_at_lft_(alloc_id.lft, p + 1, 0, _);
                 }
+                /*@
+                if index == len0 {
+                    // Nothing to shift: the free slot is at p.
+                    open array_at_lft_::<u8>(_, p as *u8, 0, _);
+                    close array_at_lft(alloc_id.lft, p + 1, 0, nil);
+                }
+                @*/
+                //@ open_points_to_at_lft_(p, qa);
                 // Write it in, overwriting the first copy of the `index`th
                 // element.
                 ptr::write(p, element);
+                //@ close_points_to_at_lft(p);
             }
+            //@ lifetime_token_trade_back(qa, alloc_id.lft);
+            //@ array_at_lft_put(ptr2, index);
+            //@ close own::<T>(t)(element);
+            //@ close foreach(cons(element, mid), own(t));
+            //@ foreach_append(take(index, vs), cons(element, mid));
             self.set_len(len + 1);
+            // Lend the new element: the rest of the vector is the context of the borrow.
+            //@ assert *self |-> ?self3 &*& array_at_lft(_, ptr2, len0 + 1, ?elems);
+            //@ array_at_lft_split(ptr2, index);
+            //@ foreach_split(elems, own(t), index);
+            //@ open array_at_lft(alloc_id.lft, p, len0 + 1 - index, _);
+            //@ assert points_to_at_lft(_, p, ?w) &*& array_at_lft(_, p + 1, len0 - index, ?rest);
+            //@ open foreach(drop(index, elems), own(t));
+            //@ open own::<T>(t)(w);
+            /*@
+            {
+                pred Ctx() =
+                    *self |-> self3 &*& Vec(t, self3, alloc_id, ptr2, cap2, len0 + 1) &*&
+                    array_at_lft(alloc_id.lft, ptr2, index, ?xs) &*& foreach(xs, own(t)) &*&
+                    array_at_lft(alloc_id.lft, p + 1, len0 - index, ?ys) &*& foreach(ys, own(t)) &*&
+                    array_at_lft_(alloc_id.lft, ptr2 + (len0 + 1), cap2 - (len0 + 1), _);
+                produce_lem_ptr_chunk restore_full_borrow_(Ctx, full_borrow_content_at_lft::<T>(alloc_id.lft, t, p), <Vec<T, A>>.full_borrow_content(t, self))() {
+                    open Ctx();
+                    open full_borrow_content_at_lft::<T>(alloc_id.lft, t, p)();
+                    assert points_to_at_lft(_, p, ?v) &*& array_at_lft(_, ptr2, index, ?xs) &*& array_at_lft(_, p + 1, _, ?ys);
+                    array_at_lft_put(ptr2, index);
+                    close own::<T>(t)(v);
+                    close foreach(cons(v, ys), own(t));
+                    foreach_append(xs, cons(v, ys));
+                    close <Vec<T, A>>.own(t, self3);
+                    open_points_to(self);
+                    close_points_to(&(*self).buf);
+                    close <Vec<T, A>>.full_borrow_content(t, self)();
+                } {
+                    close Ctx();
+                    close full_borrow_content_at_lft::<T>(alloc_id.lft, t, p)();
+                    close_full_borrow_strong_();
+                }
+            }
+            @*/
+            //@ lifetime_inclusion_trans(k, lft_of_type::<A>(), alloc_id.lft);
+            //@ full_borrow_at_lft_to_full_borrow(k, alloc_id.lft, t, p);
             &mut *p
         }
     }

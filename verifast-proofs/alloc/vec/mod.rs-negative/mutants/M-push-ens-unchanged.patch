@@ -1,0 +1,10 @@
+Mutant: M-push-ens-unchanged
+Breaks: The postcondition of push says the vector is unchanged.
+Function: vec::Vec::<T, A>::push
+Refused-by: verifast
+
+--- a/vec/mod.rs
++++ b/vec/mod.rs
+@@ -1569 +1569 @@
+-    //@ ens thread_token(t) &*& *self |-> ?self1 &*& <Vec<T, A>>.own(t, self1);
++    //@ ens thread_token(t) &*& *self |-> self0 &*& <Vec<T, A>>.own(t, self0);

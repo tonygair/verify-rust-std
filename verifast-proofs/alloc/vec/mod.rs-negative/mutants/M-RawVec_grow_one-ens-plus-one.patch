@@ -1,0 +1,10 @@
+Mutant: M-RawVec_grow_one-ens-plus-one
+Breaks: The postcondition of RawVec::grow_one says the capacity grows by exactly one (it grows amortized).
+Function: raw_vec::RawVec::<T, A>::grow_one
+Refused-by: verifast
+
+--- a/raw_vec/mod.rs
++++ b/raw_vec/mod.rs
+@@ -1322 +1322 @@
+-        capacity0 < capacity1 &*& take(capacity0, vs1) == vs0;
++        capacity0 + 1 == capacity1 &*& take(capacity0, vs1) == vs0;

@@ -1,0 +1,10 @@
+Mutant: M-grow_amortized-ens-keeps-all
+Breaks: The postcondition of grow_amortized says the whole new block holds the old bytes (only the old size does).
+Function: raw_vec::RawVecInner::<A>::grow_amortized
+Refused-by: verifast
+
+--- a/raw_vec/mod.rs
++++ b/raw_vec/mod.rs
+@@ -2201 +2201 @@
+-                array_at_lft_(alloc_id.lft, ptr1, capacity1 * elem_layout.size(), ?bs1) &*& take(capacity0 * elem_layout.size(), bs1) == bs0 &*&
++                array_at_lft_(alloc_id.lft, ptr1, capacity1 * elem_layout.size(), ?bs1) &*& bs1 == bs0 &*&

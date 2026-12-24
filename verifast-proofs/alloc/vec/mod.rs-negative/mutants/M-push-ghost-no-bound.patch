@@ -1,0 +1,10 @@
+Mutant: M-push-ghost-no-bound
+Breaks: push does not show that A outlives the lifetime it lends the vector for; push_mut's precondition asks for it.
+Function: vec::Vec::<T, A>::push
+Refused-by: verifast
+
+--- a/vec/mod.rs
++++ b/vec/mod.rs
+@@ -1578 +1578 @@
+-        //@ lifetime_inclusion_trans(k, func_lft, lft_of_type::<A>());
++        // (the bound is not shown)

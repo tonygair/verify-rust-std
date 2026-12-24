@@ -1,0 +1,10 @@
+Mutant: M-RawVecInner_grow_one-code-additional-zero
+Breaks: RawVecInner::grow_one asks grow_amortized for no more room.
+Function: raw_vec::RawVecInner::<A>::grow_one
+Refused-by: verifast
+
+--- a/raw_vec/mod.rs
++++ b/raw_vec/mod.rs
+@@ -2169 +2169 @@
+-        if let Err(err) = unsafe { self.grow_amortized(self.cap.as_inner(), 1, elem_layout) } {
++        if let Err(err) = unsafe { self.grow_amortized(self.cap.as_inner(), 0, elem_layout) } {

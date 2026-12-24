@@ -1310,9 +1310,40 @@ const impl<T, A: [const] Allocator + [const] Destruct> RawVec<T, A> {
     /// caller to ensure `len == self.capacity()`.
     #[cfg(not(no_global_oom_handling))]
     #[inline(never)]
-    pub(crate) fn grow_one(&mut self) {
+    pub(crate) fn grow_one(&mut self)
+    /*@
+    req thread_token(?t) &*& t == currentThread &*&
+        *self |-> ?self0 &*& RawVec(t, self0, ?alloc_id, ?ptr0, ?capacity0) &*& array_at_lft_(alloc_id.lft, ptr0, capacity0, ?vs0);
+    @*/
+    /*@
+    ens thread_token(t) &*&
+        *self |-> ?self1 &*& RawVec(t, self1, alloc_id, ?ptr1, ?capacity1) &*& array_at_lft_(alloc_id.lft, ptr1, capacity1, ?vs1) &*&
+        // The capacity grows and the old elements are kept (or it panics).
+        capacity0 < capacity1 &*& take(capacity0, vs1) == vs0;
+    @*/
+    /*@
+    safety_proof {
+        open <RawVec<T, A>>.own(_t, *self);
+        call();
+        close <RawVec<T, A>>.own(_t, *self);
+    }
+    @*/
+    {
+        //@ size_align::<T>();
+        //@ open_points_to(self);
+        //@ close_points_to(&(*self).inner);
+        //@ open RawVec(t, self0, alloc_id, ptr0, capacity0);
+        //@ array_at_lft__to_u8s_at_lft_(ptr0, capacity0);
+        //@ assert array_at_lft_(_, ptr0 as *u8, capacity0 * std::mem::size_of::<T>(), ?bs0);
         // SAFETY: All calls on self.inner pass T::LAYOUT as the elem_layout
         unsafe { self.inner.grow_one(T::LAYOUT) }
+        //@ open_points_to(&(*self).inner);
+        //@ close_points_to(self);
+        //@ assert *self |-> ?self1 &*& RawVecInner(t, self1.inner, _, alloc_id, ?ptr1, ?capacity1) &*& array_at_lft_(_, ptr1, _, ?bs1);
+        //@ RawVecInner_inv2::<A>();
+        //@ close RawVec(t, self1, alloc_id, ptr1 as *T, capacity1);
+        //@ u8s_at_lft__to_array_at_lft_(ptr1 as *T, capacity1);
+        //@ vals__of_u8s__take::<T>(capacity0, bs1, capacity1);
     }
 }
 
@@ -2114,7 +2145,26 @@ const impl<A: [const] Allocator + [const] Destruct> RawVecInner<A> {
     /// - `elem_layout`'s size must be a multiple of its alignment
     #[cfg(not(no_global_oom_handling))]
     #[inline]
-    unsafe fn grow_one(&mut self, elem_layout: Layout) {
+    unsafe fn grow_one(&mut self, elem_layout: Layout)
+    /*@
+    req thread_token(?t) &*& t == currentThread &*&
+        elem_layout.size() % elem_layout.align() == 0 &*&
+        *self |-> ?self0 &*&
+        RawVecInner(t, self0, elem_layout, ?alloc_id, ?ptr0, ?capacity0) &*&
+        array_at_lft_(alloc_id.lft, ptr0, capacity0 * elem_layout.size(), ?bs0);
+    @*/
+    /*@
+    ens thread_token(t) &*& *self |-> ?self1 &*&
+        RawVecInner(t, self1, elem_layout, alloc_id, ?ptr1, ?capacity1) &*&
+        // The capacity grows and the old bytes are kept (or it panics).
+        array_at_lft_(alloc_id.lft, ptr1, capacity1 * elem_layout.size(), ?bs1) &*& take(capacity0 * elem_layout.size(), bs1) == bs0 &*&
+        capacity0 < capacity1;
+    @*/
+    {
+        //@ open RawVecInner(t, self0, elem_layout, alloc_id, ptr0, capacity0);
+        //@ close RawVecInner(t, self0, elem_layout, alloc_id, ptr0, capacity0);
+        //@ std::num::niche_types::UsizeNoHighBit_inv(self0.cap);
+        //@ open_points_to(self);
         // SAFETY: Precondition passed to caller
         if let Err(err) = unsafe { self.grow_amortized(self.cap.as_inner(), 1, elem_layout) } {
             handle_error(err);
@@ -2137,8 +2187,9 @@ const impl<A: [const] Allocator + [const] Destruct> RawVecInner<A> {
         elem_layout.size() % elem_layout.align() == 0 &*&
         *self |-> ?self0 &*&
         RawVecInner(t, self0, elem_layout, ?alloc_id, ?ptr0, ?capacity0) &*&
-        array_at_lft_(alloc_id.lft, ptr0, capacity0 * elem_layout.size(), _) &*&
-        capacity0 < len + additional;
+        array_at_lft_(alloc_id.lft, ptr0, capacity0 * elem_layout.size(), ?bs0) &*&
+        // A zero-sized element type returns Err at once (grow_one calls this with len == 0 then).
+        elem_layout.size() == 0 || capacity0 < len + additional;
     @*/
     /*@
     ens thread_token(t) &*&
@@ -2146,8 +2197,9 @@ const impl<A: [const] Allocator + [const] Destruct> RawVecInner<A> {
         match result {
             Result::Ok(u) =>
                 RawVecInner(t, self1, elem_layout, alloc_id, ?ptr1, ?capacity1) &*&
-                array_at_lft_(alloc_id.lft, ptr1, capacity1 * elem_layout.size(), _) &*&
-                len + additional <= capacity1,
+                // The old bytes are kept.
+                array_at_lft_(alloc_id.lft, ptr1, capacity1 * elem_layout.size(), ?bs1) &*& take(capacity0 * elem_layout.size(), bs1) == bs0 &*&
+                elem_layout.size() != 0 &*& len + additional <= capacity1,
             Result::Err(e) =>
                 RawVecInner(t, self1, elem_layout, alloc_id, ptr0, capacity0) &*&
                 array_at_lft_(alloc_id.lft, ptr0, capacity0 * elem_layout.size(), _) &*&
@@ -2255,7 +2307,7 @@ const impl<A: [const] Allocator + [const] Destruct> RawVecInner<A> {
             elem_layout.repeat(capacity0) == some(pair(?allocLayout, ?stride)) &*&
             std::alloc::alloc_block_in(alloc_id, ptr0, allocLayout)
         } &*&
-        array_at_lft_(alloc_id.lft, ptr0, capacity0 * elem_layout.size(), _) &*&
+        array_at_lft_(alloc_id.lft, ptr0, capacity0 * elem_layout.size(), ?bs0) &*&
         capacity0 <= cap;
     @*/
     /*@
@@ -2264,7 +2316,8 @@ const impl<A: [const] Allocator + [const] Destruct> RawVecInner<A> {
             Result::Ok(new_ptr) =>
                 elem_layout.repeat(cap) == some(pair(?allocLayout, ?stride)) &*&
                 alloc_block_in(alloc_id, new_ptr.as_ptr() as *u8, allocLayout) &*&
-                array_at_lft_(alloc_id.lft, new_ptr.as_ptr() as *u8, cap * elem_layout.size(), _) &*&
+                // The old bytes are kept.
+                array_at_lft_(alloc_id.lft, new_ptr.as_ptr() as *u8, cap * elem_layout.size(), ?bs1) &*& take(capacity0 * elem_layout.size(), bs1) == bs0 &*&
                 cap * elem_layout.size() <= isize::MAX &*&
                 std::alloc::is_valid_layout(cap * elem_layout.size(), elem_layout.align()) == true,
             Result::Err(e) =>
@@ -2353,6 +2406,9 @@ const impl<A: [const] Allocator + [const] Destruct> RawVecInner<A> {
             //@ open [?f2]ref_initialized_::<A>(alloc_ref)();
             //@ std::alloc::close_Allocator_ref::<'a, A>(t, alloc_ref);
             let r = self.alloc.allocate/*@::<A, 'a>@*/(new_layout);
+            // No old bytes: the old block is empty.
+            //@ assert capacity0 * elem_layout.size() == 0;
+            //@ match bs0 { nil => {} cons(b0, bs00) => {} }
             //@ close [f2]ref_initialized_::<A>(alloc_ref)();
             //@ close_frac_borrow(f2, ref_initialized_::<A>(alloc_ref));
             //@ leak Allocator(_, _, _);

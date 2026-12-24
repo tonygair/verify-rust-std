@@ -1,0 +1,10 @@
+Mutant: M-push_mut-code-write-past
+Breaks: push_mut writes the element one place past the end of the elements.
+Function: vec::Vec::<T, A>::push_mut
+Refused-by: verifast
+
+--- a/vec/mod.rs
++++ b/vec/mod.rs
+@@ -1677 +1677 @@
+-            let end = self.as_mut_ptr().add(len);
++            let end = self.as_mut_ptr().add(len + 1);
